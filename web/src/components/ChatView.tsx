@@ -19,7 +19,6 @@ export function ChatView() {
           ◐
         </span>
         <h1 className="chat__title">Brisa</h1>
-        <span className="chat__subtitle">assistente com ferramentas</span>
         <SessionUsageBadge usage={sessionUsage(turns)} />
       </header>
       <MessageList turns={turns} />

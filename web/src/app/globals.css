@@ -97,11 +97,6 @@ body {
   font-weight: 650;
 }
 
-.chat__subtitle {
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .messages {
   flex: 1;
   overflow-y: auto;
