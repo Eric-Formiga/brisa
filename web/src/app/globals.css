@@ -1,3 +1,5 @@
+/* --- Tokens de tema ----------------------------------------------------- */
+
 :root {
   --bg: #f6f7f9;
   --surface: #ffffff;
@@ -8,15 +10,18 @@
   --accent-text: #ffffff;
   --user-bg: #0e7c86;
   --user-text: #ffffff;
-  --tool-bg: #eef6f7;
-  --tool-border: #c9e3e6;
+  /* Destaque suave: cards de ferramenta, chips de sugestão e badge da sessão. */
+  --tint-bg: #eef6f7;
+  --tint-border: #c9e3e6;
   --error-bg: #fdecec;
   --error-border: #f3c2c2;
   --error-text: #9b1c1c;
   --radius: 14px;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: light dark;
 }
 
+/* Tema escuro: redefine só as cores; raio e fontes vêm do :root acima. */
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f1215;
@@ -28,13 +33,15 @@
     --accent-text: #0b1214;
     --user-bg: #1f5d63;
     --user-text: #eef8f9;
-    --tool-bg: #142227;
-    --tool-border: #23434a;
+    --tint-bg: #142227;
+    --tint-border: #23434a;
     --error-bg: #2a1517;
     --error-border: #5a2a2e;
     --error-text: #f4b4b4;
   }
 }
+
+/* --- Base --------------------------------------------------------------- */
 
 * {
   box-sizing: border-box;
@@ -232,7 +239,7 @@ body {
   margin-right: 6px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: var(--tool-bg);
+  background: var(--tint-bg);
   color: var(--accent);
   font-weight: 600;
 }
@@ -245,9 +252,9 @@ body {
 
 .tool {
   width: min(100%, 420px);
-  border: 1px solid var(--tool-border);
+  border: 1px solid var(--tint-border);
   border-radius: var(--radius);
-  background: var(--tool-bg);
+  background: var(--tint-bg);
   overflow: hidden;
 }
 
@@ -275,13 +282,13 @@ body {
 }
 
 .tool__meta code {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .tool__spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid var(--tool-border);
+  border: 2px solid var(--tint-border);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -315,10 +322,10 @@ body {
   margin: 0;
   padding: 10px 14px 12px;
   overflow-x: auto;
-  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  font: 12px/1.5 var(--font-mono);
 }
 
-/* Card de clima */
+/* --- Card de clima ------------------------------------------------------ */
 
 .weather {
   padding: 4px 14px 14px;
@@ -367,7 +374,7 @@ body {
   gap: 8px;
   margin: 12px 0 0;
   padding-top: 10px;
-  border-top: 1px solid var(--tool-border);
+  border-top: 1px solid var(--tint-border);
 }
 
 .weather__details dt {
@@ -404,9 +411,9 @@ body {
 
 .suggestions__chip {
   padding: 6px 12px;
-  border: 1px solid var(--tool-border);
+  border: 1px solid var(--tint-border);
   border-radius: 999px;
-  background: var(--tool-bg);
+  background: var(--tint-bg);
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -416,16 +423,6 @@ body {
 .suggestions__chip:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
-}
-
-.suggestions__chip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.suggestions__chip:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .composer {
@@ -448,11 +445,6 @@ body {
   font: inherit;
 }
 
-.composer__input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 .composer__send {
   align-self: flex-end;
   height: 44px;
@@ -466,6 +458,14 @@ body {
   cursor: pointer;
 }
 
+/* Foco e estado desabilitado, iguais nos chips e no composer. */
+.suggestions__chip:focus-visible,
+.composer__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.suggestions__chip:disabled,
 .composer__send:disabled {
   opacity: 0.5;
   cursor: default;
