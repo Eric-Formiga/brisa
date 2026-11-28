@@ -1,14 +1,13 @@
-"use client";
-
 // Liga o transporte (streamChat) ao estado (chatReducer) dentro do React.
-// `isRunning` é DERIVADO do estado — não existe um booleano separado que
-// possa ficar dessincronizado. Como streamChat sempre entrega um evento
-// terminal, o carregamento sempre termina, em sucesso ou erro.
+// `isRunning` é derivado do estado: não existe um booleano separado que possa
+// ficar dessincronizado. O carregamento sempre termina, em sucesso ou erro,
+// porque streamChat entrega um evento terminal; a exceção é o abort, que aqui
+// só acontece quando o componente sai da tela.
 
-import { useCallback, useEffect, useReducer, useRef } from "react";
-import { streamChat } from "../lib/chat-client";
-import { toChatRequest } from "../state/chat-history";
-import { chatReducer, initialChatState } from "../state/chat-reducer";
+import { useEffect, useReducer, useRef } from "react";
+import { streamChat } from "@/lib/chat-client";
+import { toChatRequest } from "@/state/chat-history";
+import { chatReducer, initialChatState } from "@/state/chat-reducer";
 
 export function useChat(apiUrl: string) {
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
@@ -16,23 +15,22 @@ export function useChat(apiUrl: string) {
 
   const isRunning = state.turns.some((t) => t.role === "assistant" && t.status === "streaming");
 
-  const send = useCallback(
-    async (text: string) => {
-      const content = text.trim();
-      if (!content || isRunning) return;
+  // Sem useCallback: send depende de state.turns, mudaria a cada delta de
+  // qualquer jeito, e nenhum componente que o recebe usa memo.
+  async function send(text: string) {
+    const content = text.trim();
+    if (!content || isRunning) return;
 
-      const assistantTurnId = crypto.randomUUID();
-      const request = toChatRequest(state.turns, content);
-      dispatch({ type: "submitted", userTurnId: crypto.randomUUID(), assistantTurnId, text: content });
+    const assistantTurnId = crypto.randomUUID();
+    const request = toChatRequest(state.turns, content);
+    dispatch({ type: "submitted", userTurnId: crypto.randomUUID(), assistantTurnId, text: content });
 
-      const controller = new AbortController();
-      abortRef.current = controller;
-      for await (const event of streamChat(apiUrl, request, controller.signal)) {
-        dispatch({ type: "received", assistantTurnId, event });
-      }
-    },
-    [apiUrl, isRunning, state.turns],
-  );
+    const controller = new AbortController();
+    abortRef.current = controller;
+    for await (const event of streamChat(apiUrl, request, controller.signal)) {
+      dispatch({ type: "received", assistantTurnId, event });
+    }
+  }
 
   // Ao sair da página, cancela o stream: o servidor percebe e para o agente.
   useEffect(() => () => abortRef.current?.abort(), []);
