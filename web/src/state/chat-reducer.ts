@@ -5,7 +5,7 @@
 // chega depois de uma ferramenta abre uma nova parte de texto; é isso que
 // produz na tela: texto → card da ferramenta → texto continuando.
 
-import type { ChatEvent, ChatEventOf, ChatMessage, RunUsage } from "@chat/contract";
+import type { ChatEvent, ChatEventOf, RunUsage } from "@chat/contract";
 
 export type TextPart = { kind: "text"; text: string };
 
@@ -63,7 +63,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   }
 }
 
-export function applyEvent(turn: AssistantTurn, event: ChatEvent): AssistantTurn {
+function applyEvent(turn: AssistantTurn, event: ChatEvent): AssistantTurn {
   if (turn.status !== "streaming") return turn; // nada muda depois de um evento terminal
 
   switch (event.type) {
@@ -116,21 +116,4 @@ function completeTool(part: ToolPart, data: ChatEventOf<"tool.completed">["data"
   return data.status === "success"
     ? { ...part, status: "success", output: data.output }
     : { ...part, status: "error", error: data.error };
-}
-
-const MAX_HISTORY = 20;
-const MAX_CONTENT = 8_000; // espelha o limite de ChatMessageSchema
-
-/** Histórico enviado ao servidor (stateless): só texto, só respostas concluídas. */
-export function toChatHistory(turns: Turn[]): ChatMessage[] {
-  const history: ChatMessage[] = [];
-  for (const turn of turns) {
-    if (turn.role === "user") {
-      history.push({ role: "user", content: turn.text.slice(0, MAX_CONTENT) });
-    } else if (turn.status === "done") {
-      const text = turn.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("");
-      if (text.trim()) history.push({ role: "assistant", content: text.slice(0, MAX_CONTENT) });
-    }
-  }
-  return history.slice(-MAX_HISTORY);
 }

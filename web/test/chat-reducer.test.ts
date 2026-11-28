@@ -4,7 +4,6 @@ import type { ChatEvent } from "@chat/contract";
 import {
   chatReducer,
   initialChatState,
-  toChatHistory,
   type AssistantTurn,
   type ChatState,
 } from "../src/state/chat-reducer";
@@ -68,19 +67,4 @@ test("run.failed encerra o carregamento e marca ferramenta pendente como erro", 
 test("eventos depois do terminal são ignorados", () => {
   const turn = run([started, delta("fim"), completed, delta(" extra")]);
   assert.deepEqual(turn.parts, [{ kind: "text", text: "fim" }]);
-});
-
-test("histórico enviado ao servidor leva só texto de respostas concluídas", () => {
-  let state = chatReducer(initialChatState, { type: "submitted", userTurnId: "u1", assistantTurnId: "a1", text: "Oi" });
-  for (const event of [started, delta("Olá!"), completed]) {
-    state = chatReducer(state, { type: "received", assistantTurnId: "a1", event });
-  }
-  state = chatReducer(state, { type: "submitted", userTurnId: "u2", assistantTurnId: "a2", text: "E aí?" });
-  state = chatReducer(state, { type: "received", assistantTurnId: "a2", event: { type: "run.failed", data: { message: "x" } } });
-
-  assert.deepEqual(toChatHistory(state.turns), [
-    { role: "user", content: "Oi" },
-    { role: "assistant", content: "Olá!" },
-    { role: "user", content: "E aí?" },
-  ]);
 });

@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { streamChat } from "../lib/chat-client";
-import { chatReducer, initialChatState, toChatHistory } from "../state/chat-reducer";
+import { toChatRequest } from "../state/chat-history";
+import { chatReducer, initialChatState } from "../state/chat-reducer";
 
 export function useChat(apiUrl: string) {
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
@@ -21,7 +22,7 @@ export function useChat(apiUrl: string) {
       if (!content || isRunning) return;
 
       const assistantTurnId = crypto.randomUUID();
-      const request = { messages: [...toChatHistory(state.turns), { role: "user" as const, content }] };
+      const request = toChatRequest(state.turns, content);
       dispatch({ type: "submitted", userTurnId: crypto.randomUUID(), assistantTurnId, text: content });
 
       const controller = new AbortController();
