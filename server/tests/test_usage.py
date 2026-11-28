@@ -7,7 +7,7 @@ from scripted_model import ScriptedChatModel, tool_call, usage
 
 from app.agent.pricing import cost_usd, price_for
 from app.agent.run_agent import run_agent
-from app.events.contract import ChatMessage, RunCompleted
+from app.contract import ChatMessage, RunCompleted
 from app.events.usage import UsageTally
 
 

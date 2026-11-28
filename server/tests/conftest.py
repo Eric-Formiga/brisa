@@ -11,7 +11,7 @@ from langgraph.graph.state import CompiledStateGraph
 from scripted_model import ScriptedChatModel
 
 from app.agent.graph import build_agent_graph
-from app.events.contract import ChatEvent
+from app.contract import ChatEvent
 from app.tools.weather import create_weather_tool
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / "contract" / "schema"

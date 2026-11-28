@@ -11,7 +11,7 @@ from typing import Any
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables.schema import StreamEvent
 
-from app.events.contract import (
+from app.contract import (
     ChatEvent,
     TextDelta,
     TextDeltaData,

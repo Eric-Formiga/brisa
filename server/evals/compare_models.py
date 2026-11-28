@@ -21,7 +21,7 @@ from app.agent.graph import build_agent_graph
 from app.agent.model import create_chat_model
 from app.agent.run_agent import run_agent
 from app.config import Settings
-from app.events.contract import ChatMessage, RunCompleted, RunFailed, RunUsage, TextDelta, ToolStarted
+from app.contract import ChatMessage, RunCompleted, RunFailed, RunUsage, TextDelta, ToolStarted
 from app.tools.weather import create_weather_tool, simulate_weather
 
 # (modelo, esforço de raciocínio). Os preços vêm de app/agent/pricing.py, a mesma

@@ -12,7 +12,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agent.run_agent import run_agent
-from app.events.contract import ChatRequest
+from app.contract import ChatRequest
 
 
 def build_chat_router(graph: CompiledStateGraph) -> APIRouter:

@@ -16,7 +16,7 @@ import random
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
-from app.events.contract import WeatherReport
+from app.contract import WeatherReport
 
 _CONDITIONS = [
     ("sunny", "Ensolarado"),

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from langchain_core.runnables.schema import StreamEvent
 
 from app.agent.pricing import cost_usd
-from app.events.contract import RunUsage
+from app.contract import RunUsage
 
 
 @dataclass

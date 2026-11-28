@@ -1,8 +1,12 @@
 """Espelho em Pydantic do contrato definido em contract/src/events.ts.
 
-A fonte da verdade é o arquivo TypeScript. Os testes (tests/test_contract.py)
-validam os eventos produzidos aqui contra o JSON Schema gerado a partir dele,
-então qualquer divergência entre os dois lados quebra o teste.
+A fonte da verdade é o arquivo TypeScript; este espelho é mantido à mão. O teste
+tests/test_run_agent.py::test_every_event_matches_the_shared_contract valida,
+contra o JSON Schema gerado a partir dele (contract/schema/), os eventos que o
+servidor emite nos cenários testados. Ele só garante que o que sai daqui é aceito
+pelo schema; não compara os dois lados campo a campo, então uma diferença no que
+o servidor só recebe (como os limites da requisição) ou em algo que nenhum
+cenário emite passa despercebida.
 
 No fio os nomes são camelCase (runId, callId); em Python usamos snake_case e
 o alias faz a conversão. `serialize_by_alias=True` é necessário porque o SSE
@@ -28,15 +32,19 @@ NonEmpty = Annotated[str, Field(min_length=1)]
 
 # --- Requisição: POST /api/chat ---------------------------------------------
 
+# Mesmos nomes e valores das constantes do contrato TypeScript; mantenha iguais.
+MAX_MESSAGE_CHARS = 8_000
+MAX_MESSAGES = 50
+
 
 class ChatMessage(_Wire):
     role: Literal["user", "assistant"]
-    content: Annotated[str, Field(min_length=1, max_length=8_000)]
+    content: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE_CHARS)]
 
 
 class ChatRequest(_Wire):
     # Servidor stateless: o cliente envia o histórico (só texto) a cada pedido.
-    messages: Annotated[list[ChatMessage], Field(min_length=1, max_length=50)]
+    messages: Annotated[list[ChatMessage], Field(min_length=1, max_length=MAX_MESSAGES)]
 
 
 # --- Eventos do stream SSE ----------------------------------------------------

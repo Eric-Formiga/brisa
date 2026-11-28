@@ -6,7 +6,7 @@ import httpx
 import jsonschema
 from conftest import graph_with, load_schema, text_model
 
-from app.events.contract import ChatRequest
+from app.contract import ChatRequest
 from app.main import build_app
 
 VALID_BODY = {"messages": [{"role": "user", "content": "Oi!"}]}

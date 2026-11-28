@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agent.model import describe_model_error
-from app.events.contract import (
+from app.contract import (
     ChatEvent,
     ChatMessage,
     RunCompleted,

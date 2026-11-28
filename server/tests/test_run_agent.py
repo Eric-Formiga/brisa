@@ -8,7 +8,7 @@ from langchain_core.tools import tool
 from scripted_model import ScriptedChatModel, tool_call
 
 from app.agent.run_agent import run_agent
-from app.events.contract import (
+from app.contract import (
     ChatMessage,
     RunCompleted,
     RunFailed,
