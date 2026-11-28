@@ -1,20 +1,21 @@
 // Transporte no cliente: POST /api/chat → sequência de ChatEvent validados.
 //
-// Garantia para quem consome: a sequência SEMPRE termina com um evento terminal
-// (run.completed ou run.failed). Se o servidor não mandar — erro HTTP, queda de
-// rede, evento malformado — este módulo sintetiza um run.failed. Assim a
-// interface nunca fica presa em "carregando".
+// Garantia para quem consome: a sequência termina com um evento terminal
+// (run.completed ou run.failed), exceto se o chamador abortar, porque aí ninguém
+// está mais ouvindo. Se o servidor não mandar — erro HTTP, queda de rede, evento
+// malformado — este módulo sintetiza um run.failed. Assim a interface nunca fica
+// presa em "carregando".
 
 import {
-  CHAT_EVENT_TYPES,
   ChatEventSchema,
+  isChatEventType,
   isTerminalEvent,
   type ChatEvent,
   type ChatRequest,
 } from "@chat/contract";
 import { readSseFrames } from "./sse-parser";
 
-const failed = (message: string): ChatEvent => ({ type: "run.failed", data: { message } });
+const runFailed = (message: string): ChatEvent => ({ type: "run.failed", data: { message } });
 
 export async function* streamChat(
   apiUrl: string,
@@ -30,12 +31,12 @@ export async function* streamChat(
       signal,
     });
   } catch {
-    if (!signal.aborted) yield failed("Não foi possível conectar ao servidor. Ele está rodando?");
+    if (!signal.aborted) yield runFailed("Não foi possível conectar ao servidor. Ele está rodando?");
     return;
   }
 
   if (!response.ok || !response.body) {
-    yield failed(
+    yield runFailed(
       response.status === 422
         ? "O servidor recusou a mensagem (formato inválido)."
         : `O servidor respondeu com erro (HTTP ${response.status}).`,
@@ -46,23 +47,23 @@ export async function* streamChat(
   try {
     for await (const frame of readSseFrames(response.body)) {
       // Evento desconhecido é ignorado: permite o servidor evoluir sem quebrar clientes antigos.
-      if (!(CHAT_EVENT_TYPES as readonly string[]).includes(frame.event)) continue;
+      if (!isChatEventType(frame.event)) continue;
 
       const parsed = ChatEventSchema.safeParse({ type: frame.event, data: safeJson(frame.data) });
       if (!parsed.success) {
         // Evento conhecido com payload fora do contrato é bug do servidor: falha explícita.
-        yield failed(`Evento "${frame.event}" fora do contrato.`);
+        yield runFailed(`Evento "${frame.event}" fora do contrato.`);
         return;
       }
       yield parsed.data;
       if (isTerminalEvent(parsed.data)) return;
     }
   } catch {
-    if (!signal.aborted) yield failed("A conexão com o servidor foi interrompida.");
+    if (!signal.aborted) yield runFailed("A conexão com o servidor foi interrompida.");
     return;
   }
 
-  if (!signal.aborted) yield failed("A resposta terminou antes do fim esperado.");
+  if (!signal.aborted) yield runFailed("A resposta terminou antes do fim esperado.");
 }
 
 function safeJson(text: string): unknown {

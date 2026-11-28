@@ -1,5 +1,5 @@
-// O cliente precisa SEMPRE terminar com um evento terminal, mesmo quando o
-// servidor falha de formas diferentes. Testado com um fetch falso.
+// O cliente precisa terminar com um evento terminal mesmo quando o servidor
+// falha de formas diferentes. Testado com um fetch falso.
 
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
