@@ -1,7 +1,7 @@
 # Contrato de eventos (backend → frontend)
 
 Fonte da verdade: [`src/events.ts`](src/events.ts) (schemas zod).
-O backend Python espelha os schemas em [`server/app/events/contract.py`](../server/app/events/contract.py)
+O backend Python espelha os schemas em [`server/app/contract.py`](../server/app/contract.py)
 e os testes dele validam cada evento contra o JSON Schema gerado em [`schema/`](schema/).
 
 ## Requisição
@@ -110,5 +110,5 @@ O `output` de `tool.completed` depende da ferramenta. A interface renderiza o ca
 
 1. Edite `src/events.ts`.
 2. Rode `npm run build:schema`, que regenera `schema/*.json` (eventos, requisição e `weather-report`).
-3. Atualize `server/app/events/contract.py`.
+3. Atualize `server/app/contract.py` (os limites `MAX_MESSAGE_CHARS` e `MAX_MESSAGES` também existem lá, com os mesmos nomes).
 4. Rode `npm test`. O teste `test_every_event_matches_the_shared_contract` falha se os dois lados divergirem.

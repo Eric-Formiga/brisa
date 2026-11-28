@@ -34,7 +34,7 @@ curl -N -X POST http://localhost:8000/api/chat \
   -d '{"messages":[{"role":"user","content":"Como está o tempo em Recife?"}]}'
 ```
 
-Testes (não precisam de chave; usam modelos falsos do LangChain):
+Testes (não precisam de chave; o backend usa um modelo roteirizado, `server/tests/scripted_model.py`, que transmite texto e chamadas de ferramenta como o real):
 
 ```bash
 npm test               # web (node:test) + server (pytest)
@@ -47,20 +47,27 @@ contract/                 contrato de eventos: fonte única (zod) + JSON Schema 
 server/app/
 ├── main.py               montagem do FastAPI; create_app() é o ponto de composição
 ├── config.py             leitura do .env (falha cedo se faltar chave)
+├── contract.py           espelho Pydantic do contrato (contract/src/events.ts)
 ├── api/chat_route.py     POST /api/chat: valida e transmite em SSE
-├── agent/graph.py        GRAFO: nós agent/tools, aresta condicional, estado
-├── agent/run_agent.py    executa uma rodada e garante início/fim dos eventos
-├── agent/model.py        único módulo que conhece o provedor (OpenAI)
-├── events/contract.py    espelho Pydantic do contrato
+├── agent/graph.py        o grafo: nós agent e tools, aresta condicional, estado
+├── agent/run_agent.py    executa uma rodada e garante início e fim dos eventos
+├── agent/model.py        cria o ChatOpenAI e traduz os erros do provedor
+├── agent/pricing.py      preço por modelo, para calcular o custo de cada resposta
 ├── events/map_event.py   tradução: evento do LangChain → evento do contrato
-└── tools/weather.py      FERRAMENTA de clima simulada (5 s, dados por cidade)
+├── events/usage.py       soma os tokens de todas as chamadas ao modelo de uma resposta
+└── tools/weather.py      ferramenta de clima simulada (5 s, dados por cidade)
+server/tests/             pytest; helpers.py e scripted_model.py são a base dos testes
 server/evals/             avaliação de modelos (usa a chave e custa centavos)
 web/src/
 ├── lib/sse-parser.ts     bytes → frames SSE (frames e UTF-8 partidos entre chunks)
 ├── lib/chat-client.ts    fetch POST → eventos validados, sempre com um terminal
-├── state/chat-reducer.ts estado da conversa como função pura
+├── lib/format.ts         tokens, US$ e plural
+├── state/chat-reducer.ts estado da conversa como função pura (glossário no topo)
+├── state/chat-history.ts histórico enviado ao servidor a cada pergunta
+├── state/session-usage.ts consumo acumulado da sessão
 ├── hooks/use-chat.ts     liga cliente + reducer ao React
-└── components/           só renderização (tools/ToolCallCard, tools/WeatherCard)
+└── components/           só renderização; ChatView é a fronteira "use client"
+    └── tools/            ToolCallCard (genérico) e WeatherCard (tudo do clima)
 ```
 
 O grafo:
