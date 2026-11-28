@@ -1,7 +1,8 @@
 """Leitura centralizada da configuração.
 
-Só o ponto de composição (main.create_app) instancia Settings; o resto do
-código recebe valores por parâmetro, então testes rodam sem chave de API.
+Só os pontos de entrada (main.create_app e evals/compare_models.py) instanciam
+Settings; o resto do código recebe valores por parâmetro, então testes rodam sem
+chave de API.
 """
 
 from pathlib import Path

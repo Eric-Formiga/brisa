@@ -1,4 +1,4 @@
-"""Soma o consumo de tokens de UMA resposta a partir dos eventos on_chat_model_end.
+"""Soma o consumo de tokens de uma resposta (não da sessão) a partir dos eventos on_chat_model_end.
 
 Separado de map_event porque não é tradução evento-a-evento: é um agregado de
 todas as chamadas ao modelo da resposta (com ferramenta são 2: decidir e responder).

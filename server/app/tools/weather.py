@@ -1,4 +1,4 @@
-"""Ferramenta de clima SIMULADA: não chama nenhum serviço externo.
+"""Ferramenta de clima simulada: não chama nenhum serviço externo.
 
 - Dados determinísticos por cidade (mesma cidade → mesmo clima): a demo é
   reproduzível e os testes não dependem de sorte.
@@ -36,6 +36,7 @@ class WeatherInput(BaseModel):
 
 
 def simulate_weather(city: str) -> WeatherReport:
+    # Colapsa espaços sobrando: "  São  Paulo " dá o mesmo clima que "São Paulo".
     name = " ".join(city.split())
     rng = random.Random(hashlib.sha256(name.casefold().encode()).digest())
     condition, label = rng.choice(_CONDITIONS)
@@ -53,6 +54,8 @@ def simulate_weather(city: str) -> WeatherReport:
 
 
 def create_weather_tool(delay_seconds: float = 5.0) -> BaseTool:
+    # A docstring de get_weather vira a descrição da ferramenta: é o que o modelo
+    # lê para decidir quando chamá-la.
     @tool("get_weather", args_schema=WeatherInput, response_format="content_and_artifact")
     async def get_weather(city: str) -> tuple[str, dict]:
         """Consulta o clima atual de uma cidade: temperatura, sensação térmica, condição do tempo, umidade e vento."""

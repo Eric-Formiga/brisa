@@ -1,6 +1,7 @@
 """Transporte HTTP: valida a requisição e entrega os eventos como SSE.
 
-Não conhece LangChain: só repassa o que run_agent produz. O enquadramento dos
+Não interpreta eventos do LangChain: só repassa o que run_agent produz. Recebe
+o grafo compilado apenas para entregá-lo a run_agent. O enquadramento dos
 frames (event:/data:/linha em branco) e o keep-alive ficam com o SSE nativo
 do FastAPI (EventSourceResponse + ServerSentEvent).
 """

@@ -29,12 +29,14 @@ def build_agent_graph(model: BaseChatModel, tools: Sequence[BaseTool]) -> Compil
     model_with_tools = model.bind_tools(tools)
 
     async def call_model(state: MessagesState) -> dict:
-        # O reducer de MessagesState ANEXA a resposta à lista de mensagens.
+        # O reducer de MessagesState anexa a resposta à lista em vez de substituí-la:
+        # por isso basta devolver só a mensagem nova.
         response = await model_with_tools.ainvoke([SystemMessage(SYSTEM_PROMPT), *state["messages"]])
         return {"messages": [response]}
 
     builder = StateGraph(MessagesState)
     builder.add_node("agent", call_model)
+    # O nó precisa se chamar "tools": tools_condition desvia para esse nome literal.
     # handle_tool_errors=True: exceção na ferramenta vira ToolMessage de erro e o
     # modelo continua. O padrão do ToolNode deixaria a exceção derrubar o grafo.
     builder.add_node("tools", ToolNode(tools, handle_tool_errors=True))

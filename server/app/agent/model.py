@@ -1,4 +1,7 @@
-"""Único módulo que conhece o provedor de LLM. Trocar de provedor = mexer só aqui."""
+"""Cria o modelo de chat e traduz os erros do provedor de LLM para o usuário.
+
+Os preços por modelo do provedor ficam em pricing.py.
+"""
 
 import openai
 from langchain_core.language_models import BaseChatModel

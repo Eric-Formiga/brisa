@@ -100,14 +100,14 @@ class ToolFailedData(_Wire):
 
 
 class ToolCompleted(_Wire):
-    """Resultado de uma ferramenta. Falha aqui NÃO encerra a execução."""
+    """Resultado de uma ferramenta. Falha aqui não encerra a execução: o modelo recebe o erro e segue."""
 
     type: Literal["tool.completed"] = "tool.completed"
     data: Annotated[ToolSucceededData | ToolFailedData, Field(discriminator="status")]
 
 
 class RunUsage(_Wire):
-    """Consumo de UMA resposta: soma de todas as chamadas ao modelo feitas nela."""
+    """Consumo de uma resposta, não da sessão: soma de todas as chamadas ao modelo feitas nela."""
 
     model: NonEmpty | None  # None se nenhuma chamada chegou a acontecer
     model_calls: Annotated[int, Field(ge=0)]

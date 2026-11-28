@@ -2,7 +2,7 @@
 
 Função pura, sem I/O: recebe um StreamEvent e devolve um ChatEvent, ou None
 quando o evento não interessa à interface (on_chain_*, on_chat_model_start...).
-Os eventos de ciclo de vida (run.started/completed/failed) NÃO saem daqui:
+Os eventos de ciclo de vida (run.started/completed/failed) não saem daqui:
 quem os emite é run_agent, que sabe quando a execução começa e termina.
 """
 

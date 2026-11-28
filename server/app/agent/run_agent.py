@@ -1,4 +1,4 @@
-"""Executa UMA rodada do agente e produz eventos do contrato, em ordem.
+"""Executa uma rodada do agente (a resposta a um pedido) e produz eventos do contrato, em ordem.
 
 Garantia: o primeiro evento é run.started e o último é exatamente um terminal
 (run.completed ou run.failed). Não conhece HTTP nem o formato SSE.
