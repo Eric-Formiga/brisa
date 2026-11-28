@@ -66,3 +66,12 @@ def test_tool_error_becomes_failed_completion_without_internal_details():
 def test_unrelated_events_are_ignored():
     for name in ("on_chain_start", "on_chain_end", "on_chat_model_start", "on_chat_model_end"):
         assert map_stream_event(stream_event(name)) is None
+
+
+def test_tool_end_with_error_message_becomes_failed_completion():
+    # Ferramenta que trata o próprio erro (handle_tool_error) devolve uma ToolMessage de erro.
+    message = ToolMessage(content="cidade inválida", tool_call_id="c1", status="error")
+    mapped = map_stream_event(stream_event("on_tool_end", name="get_weather", run_id="abc", output=message))
+    assert mapped == ToolCompleted(
+        data={"call_id": "abc", "name": "get_weather", "status": "error", "error": TOOL_ERROR_MESSAGE}
+    )

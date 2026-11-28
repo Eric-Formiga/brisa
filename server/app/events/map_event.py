@@ -44,10 +44,9 @@ def map_stream_event(event: StreamEvent) -> ChatEvent | None:
 
         case "on_tool_end":
             output = data.get("output")
+            # Só ferramenta com handle_tool_error próprio cai aqui; exceção e validação vêm como on_tool_error.
             if isinstance(output, ToolMessage) and output.status == "error":
-                return ToolCompleted(
-                    data=ToolFailedData(call_id=call_id, name=name, error=TOOL_ERROR_MESSAGE)
-                )
+                return _tool_failed(call_id, name)
             return ToolCompleted(
                 data=ToolSucceededData(call_id=call_id, name=name, output=_tool_output(output))
             )
@@ -55,12 +54,14 @@ def map_stream_event(event: StreamEvent) -> ChatEvent | None:
         case "on_tool_error":
             # O detalhe da exceção não vai para a interface (pode expor internos);
             # run_agent registra no log do servidor.
-            return ToolCompleted(
-                data=ToolFailedData(call_id=call_id, name=name, error=TOOL_ERROR_MESSAGE)
-            )
+            return _tool_failed(call_id, name)
 
         case _:
             return None
+
+
+def _tool_failed(call_id: str, name: str) -> ToolCompleted:
+    return ToolCompleted(data=ToolFailedData(call_id=call_id, name=name, error=TOOL_ERROR_MESSAGE))
 
 
 def _text_of(chunk: Any) -> str:
