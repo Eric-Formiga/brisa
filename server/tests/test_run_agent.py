@@ -2,10 +2,10 @@
 
 import time
 
-from conftest import collect, compact_types, failing_model, graph_with, text_model, wire
+from helpers import collect, compact_types, graph_with, wire
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
-from scripted_model import ScriptedChatModel, tool_call
+from scripted_model import ScriptedChatModel, failing_model, text_model, tool_call
 
 from app.agent.run_agent import run_agent
 from app.contract import (

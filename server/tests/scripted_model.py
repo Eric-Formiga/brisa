@@ -54,6 +54,8 @@ class ScriptedChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
         message = self._next()
+        # Divide depois de cada espaço, que fica grudado na palavra anterior ("Olá! ", "Como "),
+        # como os tokens de um modelo real.
         chunks = [AIMessageChunk(content=piece) for piece in re.split(r"(?<=\s)", str(message.content)) if piece]
         if message.tool_calls:
             chunks.append(
@@ -68,13 +70,28 @@ class ScriptedChatModel(BaseChatModel):
         if message.usage_metadata:
             # Como no provedor real: o consumo chega no último pedaço do stream.
             chunks.append(AIMessageChunk(content="", usage_metadata=message.usage_metadata))
+        # Sem on_llm_new_token aqui: no astream_events v2 o BaseChatModel chama _stream sem
+        # run_manager e emite o token ele mesmo.
         for index, message_chunk in enumerate(chunks):
             if index == self.fail_after_chunks:
                 raise RuntimeError("falha simulada do modelo")
-            chunk = ChatGenerationChunk(message=message_chunk)
-            if run_manager:
-                run_manager.on_llm_new_token(message_chunk.text, chunk=chunk)
-            yield chunk
+            yield ChatGenerationChunk(message=message_chunk)
+
+
+# --- Fábricas de roteiro -----------------------------------------------------
+
+
+def text_model(reply: str) -> ScriptedChatModel:
+    """Modelo que só responde texto, transmitido palavra a palavra."""
+    return ScriptedChatModel(responses=[AIMessage(reply)])
+
+
+def failing_model(after_chunks: int) -> ScriptedChatModel:
+    """Modelo que transmite alguns pedaços e então falha."""
+    return ScriptedChatModel(
+        responses=[AIMessage("resposta que vai ser interrompida no meio")],
+        fail_after_chunks=after_chunks,
+    )
 
 
 def tool_call(name: str, *, text: str = "", call_id: str = "call_1", **args: Any) -> AIMessage:
@@ -82,7 +99,7 @@ def tool_call(name: str, *, text: str = "", call_id: str = "call_1", **args: Any
     return AIMessage(content=text, tool_calls=[{"name": name, "args": args, "id": call_id}])
 
 
-def usage(input_tokens: int, output_tokens: int, *, cached: int = 0, reasoning: int = 0) -> dict:
+def usage_metadata(input_tokens: int, output_tokens: int, *, cached: int = 0, reasoning: int = 0) -> dict:
     """usage_metadata no formato que o ChatOpenAI devolve."""
     return {
         "input_tokens": input_tokens,

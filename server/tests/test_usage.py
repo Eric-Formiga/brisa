@@ -1,9 +1,9 @@
 """Consumo de tokens e custo por resposta."""
 
 import pytest
-from conftest import collect, graph_with
+from helpers import collect, graph_with, stream_event
 from langchain_core.messages import AIMessage
-from scripted_model import ScriptedChatModel, tool_call, usage
+from scripted_model import ScriptedChatModel, tool_call, usage_metadata
 
 from app.agent.pricing import cost_usd, price_for
 from app.agent.run_agent import run_agent
@@ -11,22 +11,15 @@ from app.contract import ChatMessage, RunCompleted
 from app.events.usage import UsageTally
 
 
-def model_end(model: str | None, **usage_metadata) -> dict:
-    return {
-        "event": "on_chat_model_end",
-        "name": "x",
-        "run_id": "r",
-        "tags": [],
-        "metadata": {"ls_model_name": model} if model else {},
-        "data": {"output": AIMessage(content="", usage_metadata=usage(**usage_metadata))},
-    }
-
-
 def test_sums_every_model_call_of_the_response():
+    luna = {"ls_model_name": "gpt-6-luna"}
+    first = AIMessage(content="", usage_metadata=usage_metadata(186, 19))
+    second = AIMessage(content="", usage_metadata=usage_metadata(281, 44, cached=100, reasoning=5))
+
     tally = UsageTally()
-    tally.observe(model_end("gpt-6-luna", input_tokens=186, output_tokens=19))
-    tally.observe(model_end("gpt-6-luna", input_tokens=281, output_tokens=44, cached=100, reasoning=5))
-    tally.observe({"event": "on_tool_end", "name": "x", "run_id": "r", "tags": [], "metadata": {}, "data": {}})
+    tally.observe(stream_event("on_chat_model_end", metadata=luna, output=first))
+    tally.observe(stream_event("on_chat_model_end", metadata=luna, output=second))
+    tally.observe(stream_event("on_tool_end"))
 
     summary = tally.summary()
 
@@ -39,8 +32,9 @@ def test_sums_every_model_call_of_the_response():
 
 
 def test_unknown_model_price_gives_unknown_cost_not_a_wrong_number():
+    reply = AIMessage(content="", usage_metadata=usage_metadata(10, 5))
     tally = UsageTally()
-    tally.observe(model_end("modelo-sem-preco", input_tokens=10, output_tokens=5))
+    tally.observe(stream_event("on_chat_model_end", metadata={"ls_model_name": "modelo-sem-preco"}, output=reply))
     assert tally.summary().cost_usd is None
     assert tally.summary().input_tokens == 10
 
@@ -59,8 +53,8 @@ def test_dated_snapshot_costs_the_same_as_the_base_model():
 async def test_run_completed_carries_the_usage_of_the_whole_response():
     model = ScriptedChatModel(
         responses=[
-            tool_call("get_weather", city="Recife").model_copy(update={"usage_metadata": usage(186, 19)}),
-            AIMessage("Em Recife faz calor.", usage_metadata=usage(281, 44)),
+            tool_call("get_weather", city="Recife").model_copy(update={"usage_metadata": usage_metadata(186, 19)}),
+            AIMessage("Em Recife faz calor.", usage_metadata=usage_metadata(281, 44)),
         ]
     )
     question = [ChatMessage(role="user", content="Como está o tempo em Recife?")]

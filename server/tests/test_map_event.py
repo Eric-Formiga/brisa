@@ -1,13 +1,10 @@
 """Tradução StreamEvent (LangChain) → ChatEvent: função pura, testada com dicts."""
 
+from helpers import stream_event
 from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from app.contract import TextDelta, ToolCompleted, ToolStarted
 from app.events.map_event import TOOL_ERROR_MESSAGE, map_stream_event
-
-
-def stream_event(event: str, name: str = "x", run_id: str = "r1", **data) -> dict:
-    return {"event": event, "name": name, "run_id": run_id, "tags": [], "metadata": {}, "data": data}
 
 
 # --- Texto -------------------------------------------------------------------

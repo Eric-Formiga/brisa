@@ -4,7 +4,8 @@ import json
 
 import httpx
 import jsonschema
-from conftest import graph_with, load_schema, text_model
+from helpers import graph_with, load_schema
+from scripted_model import text_model
 
 from app.contract import ChatRequest
 from app.main import build_app
