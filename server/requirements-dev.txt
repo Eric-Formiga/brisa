@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=9,<10
+pytest-asyncio>=1.5,<2
+httpx>=0.29,<1
+jsonschema>=4.26,<5

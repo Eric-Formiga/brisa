@@ -1,0 +1,31 @@
+"""Leitura centralizada da configuração.
+
+Só o ponto de composição (main.create_app) instancia Settings; o resto do
+código recebe valores por parâmetro, então testes rodam sem chave de API.
+"""
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# server/app/config.py → raiz do projeto, onde fica o .env
+ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT_ENV, env_file_encoding="utf-8", extra="ignore")
+
+    # SecretStr: não aparece em logs nem em repr por acidente.
+    openai_api_key: SecretStr
+    openai_model: str = Field(min_length=1)
+    openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "low"
+    web_origin: str = "http://localhost:3000"
+
+    @field_validator("openai_api_key")
+    @classmethod
+    def _not_blank(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("OPENAI_API_KEY está vazia: preencha o .env na raiz do projeto")
+        return value
