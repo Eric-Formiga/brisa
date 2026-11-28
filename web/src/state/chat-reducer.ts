@@ -1,7 +1,16 @@
 // Estado da conversa como função pura: (estado, ação) → novo estado.
 // Não conhece rede nem React — por isso é testado isoladamente.
 //
-// A resposta do assistente é uma lista ORDENADA de partes. Um text.delta que
+// Glossário:
+// - Turn: item da conversa na tela (pergunta do usuário ou resposta do assistente).
+// - Part: pedaço ordenado de uma resposta (texto ou ferramenta).
+// - ChatMessage (do contrato): o que vai ao servidor; montado em chat-history.ts.
+//
+// Status: AssistantTurn vai de streaming para completed ou failed, como
+// run.completed/run.failed. ToolPart vai de running para success ou error,
+// espelhando o `status` de tool.completed.
+//
+// A resposta do assistente é uma lista ordenada de partes. Um text.delta que
 // chega depois de uma ferramenta abre uma nova parte de texto; é isso que
 // produz na tela: texto → card da ferramenta → texto continuando.
 
@@ -27,7 +36,7 @@ export type AssistantTurn = {
   id: string;
   role: "assistant";
   parts: AssistantPart[];
-  status: "streaming" | "done" | "error";
+  status: "streaming" | "completed" | "failed";
   error?: string;
   usage?: RunUsage; // tokens e custo desta resposta, vindos do evento terminal
 };
@@ -89,11 +98,11 @@ function applyEvent(turn: AssistantTurn, event: ChatEvent): AssistantTurn {
         ),
       };
     case "run.completed":
-      return { ...turn, status: "done", usage: event.data.usage };
+      return { ...turn, status: "completed", usage: event.data.usage };
     case "run.failed":
       return {
         ...turn,
-        status: "error",
+        status: "failed",
         error: event.data.message,
         usage: event.data.usage, // falha também pode ter gastado tokens
         // Ferramenta que ainda "girava" não vai mais terminar.

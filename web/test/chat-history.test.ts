@@ -8,7 +8,7 @@ const question = (id: string, text: string): UserTurn => ({ id, role: "user", te
 const answer = (
   id: string,
   parts: AssistantPart[],
-  status: AssistantTurn["status"] = "done",
+  status: AssistantTurn["status"] = "completed",
 ): AssistantTurn => ({ id, role: "assistant", parts, status });
 
 test("histórico enviado ao servidor leva só texto de respostas concluídas", () => {
@@ -20,7 +20,7 @@ test("histórico enviado ao servidor leva só texto de respostas concluídas", (
       { kind: "text", text: "Tudo bem?" },
     ]),
     question("u2", "E aí?"),
-    answer("a2", [{ kind: "text", text: "Resposta pela met" }], "error"),
+    answer("a2", [{ kind: "text", text: "Resposta pela met" }], "failed"),
   ];
 
   assert.deepEqual(toChatRequest(turns, "Tenta de novo").messages, [

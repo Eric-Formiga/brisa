@@ -26,7 +26,7 @@ const completed: ChatEvent = { type: "run.completed", data: { usage } };
 
 test("deltas consecutivos se juntam em uma única parte de texto", () => {
   const turn = run([started, delta("Olá"), delta(", tudo"), delta(" bem?"), completed]);
-  assert.equal(turn.status, "done");
+  assert.equal(turn.status, "completed");
   assert.deepEqual(turn.parts, [{ kind: "text", text: "Olá, tudo bem?" }]);
 });
 
@@ -59,7 +59,7 @@ test("run.failed encerra o carregamento e marca ferramenta pendente como erro", 
     { type: "tool.started", data: { callId: "c1", name: "get_weather", input: {} } },
     { type: "run.failed", data: { message: "Falhou." } },
   ]);
-  assert.equal(turn.status, "error");
+  assert.equal(turn.status, "failed");
   assert.equal(turn.error, "Falhou.");
   assert.equal(turn.parts[0]?.kind === "tool" && turn.parts[0].status, "error");
 });

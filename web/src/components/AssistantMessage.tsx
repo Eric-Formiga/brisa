@@ -22,7 +22,7 @@ export function AssistantMessage({ turn }: { turn: AssistantTurn }) {
         return <ToolCallCard key={part.callId} part={part} />;
       })}
 
-      {turn.status === "error" && (
+      {turn.status === "failed" && (
         <p className="msg__error" role="alert">
           {turn.error}
         </p>

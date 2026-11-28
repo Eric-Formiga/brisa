@@ -21,7 +21,7 @@ function toMessages(turns: Turn[]): ChatMessage[] {
       // A pergunta fica mesmo se a resposta falhou: ela continua na tela, e a
       // mensagem seguinte do usuário pode depender dela (ex.: "tenta de novo").
       messages.push({ role: "user", content: truncate(turn.text) });
-    } else if (turn.status === "done") {
+    } else if (turn.status === "completed") {
       // Resposta que falhou fica de fora: o texto parcial chegaria ao modelo
       // como se fosse uma resposta inteira.
       const text = turn.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("");
