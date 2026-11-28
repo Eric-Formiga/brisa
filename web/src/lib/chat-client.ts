@@ -1,0 +1,74 @@
+// Transporte no cliente: POST /api/chat → sequência de ChatEvent validados.
+//
+// Garantia para quem consome: a sequência SEMPRE termina com um evento terminal
+// (run.completed ou run.failed). Se o servidor não mandar — erro HTTP, queda de
+// rede, evento malformado — este módulo sintetiza um run.failed. Assim a
+// interface nunca fica presa em "carregando".
+
+import {
+  CHAT_EVENT_TYPES,
+  ChatEventSchema,
+  isTerminalEvent,
+  type ChatEvent,
+  type ChatRequest,
+} from "@chat/contract";
+import { readSseFrames } from "./sse-parser";
+
+const failed = (message: string): ChatEvent => ({ type: "run.failed", data: { message } });
+
+export async function* streamChat(
+  apiUrl: string,
+  request: ChatRequest,
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(request),
+      signal,
+    });
+  } catch {
+    if (!signal.aborted) yield failed("Não foi possível conectar ao servidor. Ele está rodando?");
+    return;
+  }
+
+  if (!response.ok || !response.body) {
+    yield failed(
+      response.status === 422
+        ? "O servidor recusou a mensagem (formato inválido)."
+        : `O servidor respondeu com erro (HTTP ${response.status}).`,
+    );
+    return;
+  }
+
+  try {
+    for await (const frame of readSseFrames(response.body)) {
+      // Evento desconhecido é ignorado: permite o servidor evoluir sem quebrar clientes antigos.
+      if (!(CHAT_EVENT_TYPES as readonly string[]).includes(frame.event)) continue;
+
+      const parsed = ChatEventSchema.safeParse({ type: frame.event, data: safeJson(frame.data) });
+      if (!parsed.success) {
+        // Evento conhecido com payload fora do contrato é bug do servidor: falha explícita.
+        yield failed(`Evento "${frame.event}" fora do contrato.`);
+        return;
+      }
+      yield parsed.data;
+      if (isTerminalEvent(parsed.data)) return;
+    }
+  } catch {
+    if (!signal.aborted) yield failed("A conexão com o servidor foi interrompida.");
+    return;
+  }
+
+  if (!signal.aborted) yield failed("A resposta terminou antes do fim esperado.");
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined; // o schema rejeita e caímos no caminho de "fora do contrato"
+  }
+}
