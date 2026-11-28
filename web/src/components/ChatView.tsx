@@ -1,4 +1,4 @@
-"use client";
+"use client"; // fronteira cliente: tudo que ele importa roda no navegador
 
 import { useChat } from "@/hooks/use-chat";
 import { sessionUsage } from "@/state/session-usage";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 
 const MAX_LENGTH = 8_000; // espelha o limite do contrato

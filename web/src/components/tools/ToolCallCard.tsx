@@ -1,5 +1,3 @@
-"use client";
-
 // Card genérico de uma execução de ferramenta: executando → resultado (ou erro).
 // Ferramenta nova com visual próprio: um `if` em toolTitle e em ToolResult, delegando ao módulo dela.
 

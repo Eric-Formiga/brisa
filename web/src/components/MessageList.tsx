@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import type { Turn } from "@/state/chat-reducer";
 import { AssistantMessage } from "./AssistantMessage";

@@ -8,14 +8,7 @@ export function AssistantMessage({ turn }: { turn: AssistantTurn }) {
 
   return (
     <div className="msg msg--assistant">
-      {turn.parts.length === 0 && streaming && (
-        <p className="thinking" role="status">
-          <span className="thinking__dot" />
-          <span className="thinking__dot" />
-          <span className="thinking__dot" />
-          <span className="sr-only">Pensando…</span>
-        </p>
-      )}
+      {turn.parts.length === 0 && streaming && <ThinkingIndicator />}
 
       {turn.parts.map((part, index) => {
         if (part.kind === "text") {
@@ -37,5 +30,17 @@ export function AssistantMessage({ turn }: { turn: AssistantTurn }) {
 
       {turn.usage && <UsageLine usage={turn.usage} />}
     </div>
+  );
+}
+
+/** Ocupa o lugar da resposta até chegar a primeira parte (texto ou ferramenta). */
+function ThinkingIndicator() {
+  return (
+    <p className="thinking" role="status">
+      <span className="thinking__dot" />
+      <span className="thinking__dot" />
+      <span className="thinking__dot" />
+      <span className="sr-only">Pensando…</span>
+    </p>
   );
 }
