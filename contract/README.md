@@ -15,6 +15,7 @@ e os testes dele validam cada evento contra o JSON Schema gerado em [`schema/`](
 - `messages`: de 1 a 50 itens; `role` é `user` ou `assistant`; `content` tem de 1 a 8000 caracteres.
 - O servidor não guarda estado: o cliente manda o histórico (só texto) em cada pedido.
 - Corpo inválido → `422` com JSON, **antes** de abrir o stream. O cliente trata qualquer status diferente de 2xx como falha.
+- Limite por IP estourado (padrão: 30 perguntas por hora) → `429`, também antes do stream, com o cabeçalho `Retry-After` em segundos. O cliente transforma isso em "Tente de novo em N min".
 
 ## Resposta: `text/event-stream`
 

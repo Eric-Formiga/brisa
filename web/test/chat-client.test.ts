@@ -12,9 +12,9 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function respondWith(body: string | null, status = 200) {
+function respondWith(body: string | null, status = 200, headers: Record<string, string> = {}) {
   globalThis.fetch = async () =>
-    new Response(body, { status, headers: { "Content-Type": "text/event-stream" } });
+    new Response(body, { status, headers: { "Content-Type": "text/event-stream", ...headers } });
 }
 
 const runStarted = sseFrame("run.started", { runId: "r" });
@@ -44,6 +44,20 @@ test("erro HTTP vira run.failed", async () => {
   const events = await collect();
   assert.equal(events.length, 1);
   assert.equal(events[0]?.type, "run.failed");
+});
+
+test("limite de perguntas (429) diz quanto tempo esperar", async () => {
+  respondWith(JSON.stringify({ detail: "limite" }), 429, { "Retry-After": "570" });
+  const [event] = await collect();
+  assert.ok(event?.type === "run.failed");
+  assert.equal(event.data.message, "Você atingiu o limite de perguntas. Tente de novo em 10 min.");
+});
+
+test("429 sem Retry-After pede para tentar mais tarde", async () => {
+  respondWith(JSON.stringify({ detail: "limite" }), 429);
+  const [event] = await collect();
+  assert.ok(event?.type === "run.failed");
+  assert.equal(event.data.message, "Você atingiu o limite de perguntas. Tente de novo mais tarde.");
 });
 
 test("servidor fora do ar vira run.failed", async () => {

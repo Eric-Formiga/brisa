@@ -1,4 +1,4 @@
-"""Transporte HTTP: valida a requisição e entrega os eventos como SSE.
+"""Transporte HTTP: valida a requisição, aplica o limite por IP e entrega os eventos como SSE.
 
 Não interpreta eventos do LangChain: só repassa o que run_agent produz. Recebe
 o grafo compilado apenas para entregá-lo a run_agent. O enquadramento dos
@@ -6,21 +6,40 @@ frames (event:/data:/linha em branco) e o keep-alive ficam com o SSE nativo
 do FastAPI (EventSourceResponse + ServerSentEvent).
 """
 
+import math
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agent.run_agent import run_agent
+from app.api.rate_limit import RateLimiter, client_ip
 from app.contract import ChatRequest
 
 
-def build_chat_router(graph: CompiledStateGraph) -> APIRouter:
+def build_chat_router(
+    graph: CompiledStateGraph,
+    *,
+    rate_limiter: RateLimiter | None = None,
+    trust_proxy_headers: bool = False,
+) -> APIRouter:
     router = APIRouter()
 
-    # Corpo inválido → 422 antes de abrir o stream (o cliente trata como falha).
-    @router.post("/api/chat", response_class=EventSourceResponse)
+    async def enforce_rate_limit(request: Request) -> None:
+        if rate_limiter is None:
+            return
+        wait = rate_limiter.retry_after(client_ip(request, trust_proxy_headers=trust_proxy_headers))
+        if wait is not None:
+            # 429 antes de abrir o stream; Retry-After diz ao cliente quanto esperar.
+            raise HTTPException(
+                status_code=429,
+                detail=f"Limite de {rate_limiter.max_requests} perguntas atingido. Tente de novo mais tarde.",
+                headers={"Retry-After": str(math.ceil(wait))},
+            )
+
+    # Corpo inválido → 422, e limite estourado → 429, ambos antes de abrir o stream.
+    @router.post("/api/chat", response_class=EventSourceResponse, dependencies=[Depends(enforce_rate_limit)])
     async def chat(request: ChatRequest) -> AsyncIterator[ServerSentEvent]:
         async for event in run_agent(graph, request.messages):
             # Frame: event: <type>\ndata: <JSON de data em uma linha>\n\n

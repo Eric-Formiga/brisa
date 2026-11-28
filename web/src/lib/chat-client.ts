@@ -36,11 +36,7 @@ export async function* streamChat(
   }
 
   if (!response.ok || !response.body) {
-    yield runFailed(
-      response.status === 422
-        ? "O servidor recusou a mensagem (formato inválido)."
-        : `O servidor respondeu com erro (HTTP ${response.status}).`,
-    );
+    yield runFailed(httpErrorMessage(response));
     return;
   }
 
@@ -64,6 +60,17 @@ export async function* streamChat(
   }
 
   if (!signal.aborted) yield runFailed("A resposta terminou antes do fim esperado.");
+}
+
+function httpErrorMessage(response: Response): string {
+  if (response.status === 422) return "O servidor recusou a mensagem (formato inválido).";
+  if (response.status === 429) {
+    // O servidor diz em Retry-After quantos segundos faltam para abrir uma vaga.
+    const seconds = Number(response.headers.get("Retry-After"));
+    const when = seconds > 0 ? `em ${Math.ceil(seconds / 60)} min` : "mais tarde";
+    return `Você atingiu o limite de perguntas. Tente de novo ${when}.`;
+  }
+  return `O servidor respondeu com erro (HTTP ${response.status}).`;
 }
 
 function safeJson(text: string): unknown {

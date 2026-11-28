@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "low"
     web_origin: str = "http://localhost:3000"
 
+    # Limite por IP: até N perguntas em qualquer janela de W segundos (padrão: 30 por hora).
+    rate_limit_requests: int = Field(default=30, ge=1)
+    rate_limit_window_seconds: int = Field(default=3600, ge=1)
+    # Só ligue atrás de um proxy que sobrescreve X-Forwarded-For (ex.: Vercel);
+    # sem proxy, o cliente poderia inventar o próprio IP nesse cabeçalho.
+    trust_proxy_headers: bool = False
+
     @field_validator("openai_api_key")
     @classmethod
     def _not_blank(cls, value: SecretStr) -> SecretStr:
