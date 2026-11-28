@@ -13,9 +13,14 @@ Para cada configuração mede: acertos, tempo até o primeiro sinal visível
 
 import argparse
 import asyncio
+import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from statistics import mean
+from typing import Literal
+
+from langgraph.graph.state import CompiledStateGraph
 
 from app.agent.graph import build_agent_graph
 from app.agent.model import create_chat_model
@@ -32,15 +37,18 @@ CONFIGS = [
     ("gpt-6.1-terra", "low"),
 ]
 
+# O resumo diz quantas perguntas cabem neste valor: mais fácil de comparar que frações de centavo.
+BUDGET_USD = 5
+
 
 @dataclass(frozen=True)
 class Case:
     name: str
     question: str
-    cities: tuple[str, ...]  # cidades que DEVEM ser consultadas (vazio = não chamar ferramenta)
+    cities: tuple[str, ...]  # cidades que devem ser consultadas (vazio = não chamar ferramenta)
     # Que dado da ferramenta a resposta precisa usar: a temperatura, ou a condição
     # (quem pergunta de guarda-chuva quer saber se chove, não quantos graus faz).
-    uses: str = "temperature"
+    uses: Literal["temperature", "condition"] = "temperature"
     must_contain: tuple[str, ...] = ()  # trechos obrigatórios na resposta
 
 
@@ -61,128 +69,193 @@ CONDITION_WORDS = {
 }
 
 
-@dataclass
-class Result:
-    passed: bool
-    problems: list[str]
-    first_signal_s: float
+@dataclass(frozen=True)
+class Run:
+    """O que uma pergunta produziu no stream, ainda sem julgamento."""
+
+    answer: str
+    cities_called: tuple[str, ...]  # na ordem em que a ferramenta foi chamada
+    first_signal_s: float  # 1º texto ou início de ferramenta; sem nenhum dos dois, o tempo total
     total_s: float
-    input_tokens: int
-    cached_tokens: int
-    output_tokens: int
-    reasoning_tokens: int
-    cost_usd: float
+    usage: RunUsage  # o mesmo consumo que a interface mostra
+    failure: str | None  # mensagem do run.failed, se a execução falhou
 
 
-@dataclass
-class Summary:
-    results: list[Result] = field(default_factory=list)
-
-    def avg(self, attr: str) -> float:
-        return sum(getattr(r, attr) for r in self.results) / len(self.results)
+# Uma tentativa: a execução e os problemas encontrados nela (lista vazia = acerto).
+Attempt = tuple[Run, list[str]]
 
 
-async def run_case(graph, case: Case) -> Result:
-    problems: list[str] = []
-    called: list[str] = []
+async def run_question(graph: CompiledStateGraph, question: str) -> Run:
     answer = ""
-    first_signal = None
+    cities_called: list[str] = []
+    first_signal: float | None = None
     usage: RunUsage | None = None
+    failure: str | None = None
     start = time.monotonic()
 
-    async for event in run_agent(graph, [ChatMessage(role="user", content=case.question)]):
+    async for event in run_agent(graph, [ChatMessage(role="user", content=question)]):
         if isinstance(event, (TextDelta, ToolStarted)) and first_signal is None:
             first_signal = time.monotonic() - start
         if isinstance(event, ToolStarted):
-            called.append(str(event.data.input.get("city", "")))
+            cities_called.append(str(event.data.input.get("city", "")))
         elif isinstance(event, TextDelta):
             answer += event.data.text
         elif isinstance(event, (RunCompleted, RunFailed)):
-            usage = event.data.usage  # o mesmo consumo que a interface mostra
+            usage = event.data.usage
             if isinstance(event, RunFailed):
-                problems.append(f"run.failed: {event.data.message}")
+                failure = event.data.message
     total = time.monotonic() - start
 
+    assert usage is not None, "run_agent sempre termina com um evento terminal com usage"
+    return Run(
+        answer=answer,
+        cities_called=tuple(cities_called),
+        first_signal_s=first_signal or total,
+        total_s=total,
+        usage=usage,
+        failure=failure,
+    )
+
+
+def _normalize_city(name: str) -> str:
+    # Espaços e caixa não distinguem cidades, como em simulate_weather.
+    return " ".join(name.split()).casefold()
+
+
+def find_problems(case: Case, run: Run) -> list[str]:
+    problems: list[str] = []
+    if run.failure is not None:
+        problems.append(f"run.failed: {run.failure}")
+
     # 1) Chamou a ferramenta para as cidades certas (e só para elas)?
-    norm = lambda s: " ".join(s.split()).casefold()  # noqa: E731
-    if sorted(map(norm, called)) != sorted(map(norm, case.cities)):
-        problems.append(f"ferramenta: esperado {list(case.cities)}, chamou {called}")
+    if sorted(map(_normalize_city, run.cities_called)) != sorted(map(_normalize_city, case.cities)):
+        problems.append(f"ferramenta: esperado {list(case.cities)}, chamou {list(run.cities_called)}")
 
     # 2) A resposta usa os dados que a ferramenta retornou?
     for city in case.cities:
         report = simulate_weather(city)
         if case.uses == "condition":
-            if not re.search(CONDITION_WORDS[report.condition], answer, re.IGNORECASE):
+            if not re.search(CONDITION_WORDS[report.condition], run.answer, re.IGNORECASE):
                 problems.append(f"resposta não menciona a condição '{report.condition_label}' de {city}")
-        elif not re.search(rf"\b{round(report.temperature_c)}\b", answer):
+        elif not re.search(rf"\b{round(report.temperature_c)}\b", run.answer):
             problems.append(f"resposta não cita {round(report.temperature_c)} °C de {city}")
     for snippet in case.must_contain:
-        if snippet not in answer:
+        if snippet not in run.answer:
             problems.append(f"resposta não contém {snippet!r}")
 
     # 3) Texto simples, sem Markdown (pedido no prompt de sistema).
-    if re.search(r"\*\*|^#{1,6} |^\s*[-*] ", answer, re.MULTILINE):
+    if re.search(r"\*\*|^#{1,6} |^\s*[-*] ", run.answer, re.MULTILINE):
         problems.append("resposta usa Markdown")
-    if not answer.strip():
+    if not run.answer.strip():
         problems.append("sem texto de resposta")
+    return problems
 
-    assert usage is not None, "run_agent sempre termina com um evento terminal com usage"
-    return Result(
-        passed=not problems,
-        problems=problems,
-        first_signal_s=first_signal or total,
-        total_s=total,
-        input_tokens=usage.input_tokens,
-        cached_tokens=usage.cached_input_tokens,
-        output_tokens=usage.output_tokens,
-        reasoning_tokens=usage.reasoning_tokens,
-        cost_usd=usage.cost_usd or 0.0,
+
+def _known_costs(runs: list[Run]) -> list[float]:
+    # Custo None é preço desconhecido, não grátis: tratá-lo como 0 baratearia a média.
+    costs = [run.usage.cost_usd for run in runs]
+    return [cost for cost in costs if cost is not None]
+
+
+def _usd(value: float | None, decimals: int) -> str:
+    return "?" if value is None else f"{value:.{decimals}f}"
+
+
+def print_attempt(label: str, case: Case, repeat: int, run: Run, problems: list[str]) -> None:
+    status = "FALHOU" if problems else "ok "
+    detail = ("  ← " + "; ".join(problems)) if problems else ""
+    print(
+        f"[{label:22}] {case.name:16} #{repeat} {status} "
+        f"1º sinal {run.first_signal_s:4.1f}s  total {run.total_s:4.1f}s  "
+        f"US$ {_usd(run.usage.cost_usd, 5)}{detail}",
+        flush=True,
     )
+
+
+def _summary_row(label: str, attempts: list[Attempt]) -> list[str]:
+    runs = [run for run, _ in attempts]
+    passed = sum(not problems for _, problems in attempts)
+    output_tokens = mean(run.usage.output_tokens for run in runs)
+    reasoning_tokens = mean(run.usage.reasoning_tokens for run in runs)
+
+    known = _known_costs(runs)
+    per_question = mean(known) if known else None
+    partial = "*" if 0 < len(known) < len(runs) else " "  # o espaço mantém as casas decimais alinhadas
+    return [
+        label,
+        f"{passed}/{len(runs)}",
+        f"{mean(run.first_signal_s for run in runs):.1f}s",
+        f"{mean(run.total_s for run in runs):.1f}s",
+        f"{mean(run.usage.input_tokens for run in runs):.0f}",
+        f"{output_tokens:.0f} ({reasoning_tokens:.0f})",
+        _usd(per_question, 5) + partial,
+        _questions_per_budget(per_question),
+    ]
+
+
+def _questions_per_budget(per_question: float | None) -> str:
+    if per_question is None:
+        return "?"
+    count = BUDGET_USD / per_question if per_question else math.inf  # custo 0: nenhuma chamada ao modelo
+    return f"{count:,.0f}"
+
+
+def _print_table(header: list[str], rows: list[list[str]]) -> None:
+    # Cada coluna fica da largura do seu maior valor; só a primeira (texto) alinha à esquerda.
+    widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
+
+    def line(cells: list[str]) -> str:
+        first, *rest = cells
+        return "  ".join([first.ljust(widths[0]), *(c.rjust(w) for c, w in zip(rest, widths[1:]))])
+
+    print(line(header))
+    print("-" * len(line(header)))
+    for row in rows:
+        print(line(row))
+
+
+def print_summary(results: dict[str, list[Attempt]]) -> None:
+    print("\nResumo (médias por pergunta; tempo SEM os 5 s simulados da ferramenta)\n")
+    header = [
+        "configuração",
+        "acertos",
+        "1º sinal",
+        "total",
+        "tok entrada",
+        "tok saída (rac.)",
+        "US$/pergunta",
+        f"perg. c/ US${BUDGET_USD}",
+    ]
+    _print_table(header, [_summary_row(label, attempts) for label, attempts in results.items()])
+
+    runs = [run for attempts in results.values() for run, _ in attempts]
+    known = _known_costs(runs)
+    print(f"\nCusto total desta avaliação: US$ {_usd(sum(known) if known else None, 4)}")
+    if len(known) < len(runs):
+        unknown = len(runs) - len(known)
+        print(f"Aviso: {unknown} de {len(runs)} perguntas sem preço conhecido ficaram fora do custo.")
+        print("  ? = nenhum preço conhecido; * = média só das perguntas com preço (app/agent/pricing.py)")
 
 
 async def main(repeats: int) -> None:
     settings = Settings()
     tools = [create_weather_tool(delay_seconds=0)]
-    summaries: dict[tuple[str, str], Summary] = {}
+    results: dict[str, list[Attempt]] = {}
 
     for model_name, effort in CONFIGS:
         label = f"{model_name} / {effort}"
-        model = create_chat_model(
-            settings.model_copy(update={"openai_model": model_name, "openai_reasoning_effort": effort})
-        )
-        graph = build_agent_graph(model, tools)
-        summary = summaries.setdefault((model_name, effort), Summary())
+        overrides = {"openai_model": model_name, "openai_reasoning_effort": effort}
+        graph = build_agent_graph(create_chat_model(settings.model_copy(update=overrides)), tools)
+        attempts: list[Attempt] = []
+        results[label] = attempts
         for case in CASES:
-            for attempt in range(1, repeats + 1):
-                result = await run_case(graph, case)
-                summary.results.append(result)
-                status = "ok " if result.passed else "FALHOU"
-                detail = "" if result.passed else "  ← " + "; ".join(result.problems)
-                print(
-                    f"[{label:22}] {case.name:16} #{attempt} {status} "
-                    f"1º sinal {result.first_signal_s:4.1f}s  total {result.total_s:4.1f}s  "
-                    f"US$ {result.cost_usd:.5f}{detail}",
-                    flush=True,
-                )
+            for repeat in range(1, repeats + 1):
+                run = await run_question(graph, case.question)
+                problems = find_problems(case, run)
+                attempts.append((run, problems))
+                print_attempt(label, case, repeat, run, problems)
 
-    print("\nResumo (médias por pergunta; tempo SEM os 5 s simulados da ferramenta)\n")
-    header = f"{'configuração':24} {'acertos':>8} {'1º sinal':>9} {'total':>7} {'tok entrada':>12} {'tok saída (raciocínio)':>23} {'US$/pergunta':>13} {'perguntas c/ US$5':>18}"
-    print(header)
-    print("-" * len(header))
-    for (model_name, effort), s in summaries.items():
-        ok = sum(r.passed for r in s.results)
-        per_question = s.avg("cost_usd")
-        # Montado à parte: aninhar esta f-string na de baixo reusando as aspas
-        # externas só é válido a partir do Python 3.12 (PEP 701).
-        output_tokens = f"{s.avg('output_tokens'):.0f} ({s.avg('reasoning_tokens'):.0f})"
-        print(
-            f"{model_name + ' / ' + effort:24} {f'{ok}/{len(s.results)}':>8} {s.avg('first_signal_s'):8.1f}s "
-            f"{s.avg('total_s'):6.1f}s {s.avg('input_tokens'):12.0f} "
-            f"{output_tokens:>23} "
-            f"{per_question:13.5f} {5 / per_question if per_question else float('inf'):18,.0f}"
-        )
-    total_cost = sum(r.cost_usd for s in summaries.values() for r in s.results)
-    print(f"\nCusto total desta avaliação: US$ {total_cost:.4f}")
+    print_summary(results)
 
 
 if __name__ == "__main__":
