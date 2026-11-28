@@ -172,10 +172,13 @@ async def main(repeats: int) -> None:
     for (model_name, effort), s in summaries.items():
         ok = sum(r.passed for r in s.results)
         per_question = s.avg("cost_usd")
+        # Montado à parte: aninhar esta f-string na de baixo reusando as aspas
+        # externas só é válido a partir do Python 3.12 (PEP 701).
+        output_tokens = f"{s.avg('output_tokens'):.0f} ({s.avg('reasoning_tokens'):.0f})"
         print(
             f"{model_name + ' / ' + effort:24} {f'{ok}/{len(s.results)}':>8} {s.avg('first_signal_s'):8.1f}s "
             f"{s.avg('total_s'):6.1f}s {s.avg('input_tokens'):12.0f} "
-            f"{f'{s.avg("output_tokens"):.0f} ({s.avg("reasoning_tokens"):.0f})':>23} "
+            f"{output_tokens:>23} "
             f"{per_question:13.5f} {5 / per_question if per_question else float('inf'):18,.0f}"
         )
     total_cost = sum(r.cost_usd for s in summaries.values() for r in s.results)
