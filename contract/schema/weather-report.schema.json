@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "city": {
+      "type": "string",
+      "minLength": 1
+    },
+    "temperatureC": {
+      "type": "number"
+    },
+    "feelsLikeC": {
+      "type": "number"
+    },
+    "condition": {
+      "type": "string",
+      "enum": [
+        "sunny",
+        "partly_cloudy",
+        "cloudy",
+        "rain",
+        "storm"
+      ]
+    },
+    "conditionLabel": {
+      "type": "string",
+      "minLength": 1
+    },
+    "humidityPct": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "windKmh": {
+      "type": "number",
+      "minimum": 0
+    },
+    "simulated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "city",
+    "temperatureC",
+    "feelsLikeC",
+    "condition",
+    "conditionLabel",
+    "humidityPct",
+    "windKmh",
+    "simulated"
+  ],
+  "additionalProperties": false
+}
