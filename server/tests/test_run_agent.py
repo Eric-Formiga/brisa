@@ -2,6 +2,7 @@
 
 import time
 
+import pytest
 from helpers import collect, compact_types, graph_with, wire
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
@@ -19,7 +20,7 @@ from app.contract import (
 )
 from app.tools.weather import create_weather_tool, simulate_weather
 
-QUESTION = [ChatMessage(role="user", content="Oi!")]
+GREETING = [ChatMessage(role="user", content="Oi!")]
 WEATHER_QUESTION = [ChatMessage(role="user", content="Como está o tempo em Recife?")]
 
 
@@ -36,7 +37,7 @@ def weather_model() -> ScriptedChatModel:
 
 
 async def test_streams_text_between_start_and_completed():
-    events = await collect(run_agent(graph_with(text_model("Olá! Como posso ajudar hoje?")), QUESTION))
+    events = await collect(run_agent(graph_with(text_model("Olá! Como posso ajudar hoje?")), GREETING))
 
     assert compact_types(events) == ["run.started", "text.delta", "run.completed"]
     deltas = [e for e in events if isinstance(e, TextDelta)]
@@ -45,7 +46,7 @@ async def test_streams_text_between_start_and_completed():
 
 
 async def test_model_failure_ends_with_run_failed_after_partial_text():
-    events = await collect(run_agent(graph_with(failing_model(after_chunks=3)), QUESTION))
+    events = await collect(run_agent(graph_with(failing_model(after_chunks=3)), GREETING))
 
     assert isinstance(events[0], RunStarted)
     assert isinstance(events[-1], RunFailed)
@@ -107,16 +108,24 @@ async def test_tool_failure_does_not_fail_the_run():
 # --- Invariantes do contrato --------------------------------------------------
 
 
-async def test_exactly_one_terminal_event():
-    for model in (text_model("tudo certo"), failing_model(after_chunks=0), weather_model()):
-        events = await collect(run_agent(graph_with(model), WEATHER_QUESTION))
-        terminals = [e for e in events if isinstance(e, (RunCompleted, RunFailed))]
-        assert len(terminals) == 1 and events[-1] is terminals[0]
+@pytest.mark.parametrize(
+    "model",
+    [text_model("tudo certo"), failing_model(after_chunks=0), weather_model()],
+    ids=["texto", "falha-do-modelo", "clima"],
+)
+async def test_exactly_one_terminal_event(model):
+    events = await collect(run_agent(graph_with(model), WEATHER_QUESTION))
+    terminals = [e for e in events if isinstance(e, (RunCompleted, RunFailed))]
+    assert len(terminals) == 1 and events[-1] is terminals[0]
 
 
-async def test_every_event_matches_the_shared_contract(event_validator, weather_validator):
-    for model in (text_model("um dois três"), failing_model(after_chunks=2), weather_model()):
-        for event in await collect(run_agent(graph_with(model), WEATHER_QUESTION)):
-            event_validator.validate(wire(event))
-            if isinstance(event, ToolCompleted) and event.data.status == "success":
-                weather_validator.validate(event.data.output)
+@pytest.mark.parametrize(
+    "model",
+    [text_model("um dois três"), failing_model(after_chunks=2), weather_model()],
+    ids=["texto", "falha-do-modelo", "clima"],
+)
+async def test_every_event_matches_the_shared_contract(model, event_validator, weather_validator):
+    for event in await collect(run_agent(graph_with(model), WEATHER_QUESTION)):
+        event_validator.validate(wire(event))
+        if isinstance(event, ToolCompleted) and event.data.status == "success":
+            weather_validator.validate(event.data.output)

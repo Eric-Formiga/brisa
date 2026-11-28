@@ -61,6 +61,6 @@ async def test_cors_preflight_allows_the_web_origin():
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
 
 
-def test_request_model_accepts_what_the_contract_accepts():
+def test_valid_body_is_accepted_by_contract_and_request_model():
     jsonschema.validate(VALID_BODY, load_schema("chat-request.schema.json"))
     ChatRequest.model_validate(VALID_BODY)
