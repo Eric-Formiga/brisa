@@ -1,6 +1,5 @@
+import { MAX_MESSAGE_CHARS } from "@chat/contract";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
-
-const MAX_LENGTH = 8_000; // espelha o limite do contrato
 
 export function Composer({ disabled, onSend }: { disabled: boolean; onSend: (text: string) => void }) {
   const [text, setText] = useState("");
@@ -27,7 +26,7 @@ export function Composer({ disabled, onSend }: { disabled: boolean; onSend: (tex
         onKeyDown={onKeyDown}
         placeholder="Pergunte algo…"
         rows={1}
-        maxLength={MAX_LENGTH}
+        maxLength={MAX_MESSAGE_CHARS}
         aria-label="Mensagem"
         autoFocus
       />
