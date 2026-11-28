@@ -7,8 +7,10 @@ import {
   type AssistantTurn,
   type ChatState,
 } from "../src/state/chat-reducer";
+import { usage } from "./fixtures";
 
-function run(events: ChatEvent[]): AssistantTurn {
+/** Envia uma pergunta e aplica os eventos à resposta; devolve a resposta. */
+function replay(events: ChatEvent[]): AssistantTurn {
   let state: ChatState = chatReducer(initialChatState, {
     type: "submitted",
     userTurnId: "u1",
@@ -21,17 +23,16 @@ function run(events: ChatEvent[]): AssistantTurn {
 
 const started: ChatEvent = { type: "run.started", data: { runId: "r1" } };
 const delta = (text: string): ChatEvent => ({ type: "text.delta", data: { text } });
-const usage = { model: "gpt-6-luna", modelCalls: 1, inputTokens: 100, cachedInputTokens: 0, outputTokens: 20, reasoningTokens: 0, costUsd: 0.00002 };
-const completed: ChatEvent = { type: "run.completed", data: { usage } };
+const completed: ChatEvent = { type: "run.completed", data: { usage: usage() } };
 
 test("deltas consecutivos se juntam em uma única parte de texto", () => {
-  const turn = run([started, delta("Olá"), delta(", tudo"), delta(" bem?"), completed]);
+  const turn = replay([started, delta("Olá"), delta(", tudo"), delta(" bem?"), completed]);
   assert.equal(turn.status, "completed");
   assert.deepEqual(turn.parts, [{ kind: "text", text: "Olá, tudo bem?" }]);
 });
 
 test("texto → ferramenta → texto gera três partes, na ordem", () => {
-  const turn = run([
+  const turn = replay([
     started,
     delta("Vou verificar."),
     { type: "tool.started", data: { callId: "c1", name: "get_weather", input: { city: "Recife" } } },
@@ -54,17 +55,24 @@ test("texto → ferramenta → texto gera três partes, na ordem", () => {
 });
 
 test("run.failed encerra o carregamento e marca ferramenta pendente como erro", () => {
-  const turn = run([
+  const turn = replay([
     started,
     { type: "tool.started", data: { callId: "c1", name: "get_weather", input: {} } },
     { type: "run.failed", data: { message: "Falhou." } },
   ]);
   assert.equal(turn.status, "failed");
   assert.equal(turn.error, "Falhou.");
-  assert.equal(turn.parts[0]?.kind === "tool" && turn.parts[0].status, "error");
+  const tool = turn.parts[0];
+  assert.ok(tool?.kind === "tool");
+  assert.equal(tool.status, "error");
 });
 
 test("eventos depois do terminal são ignorados", () => {
-  const turn = run([started, delta("fim"), completed, delta(" extra")]);
+  const turn = replay([started, delta("fim"), completed, delta(" extra")]);
   assert.deepEqual(turn.parts, [{ kind: "text", text: "fim" }]);
+});
+
+test("cada resposta guarda o consumo que veio no evento terminal", () => {
+  const turn = replay([started, completed]);
+  assert.deepEqual(turn.usage, usage());
 });

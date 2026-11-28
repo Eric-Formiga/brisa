@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import type { ChatEvent } from "@chat/contract";
 import { streamChat } from "../src/lib/chat-client";
+import { sseFrame, usage } from "./fixtures";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -16,6 +17,10 @@ function respondWith(body: string | null, status = 200) {
     new Response(body, { status, headers: { "Content-Type": "text/event-stream" } });
 }
 
+const runStarted = sseFrame("run.started", { runId: "r" });
+const textDelta = sseFrame("text.delta", { text: "oi" });
+const runCompleted = sseFrame("run.completed", { usage: usage() });
+
 async function collect(): Promise<ChatEvent[]> {
   const events: ChatEvent[] = [];
   const request = { messages: [{ role: "user" as const, content: "Oi" }] };
@@ -24,18 +29,18 @@ async function collect(): Promise<ChatEvent[]> {
 }
 
 test("stream normal termina no run.completed do servidor", async () => {
-  respondWith('event: run.started\ndata: {"runId":"r"}\n\nevent: text.delta\ndata: {"text":"oi"}\n\nevent: run.completed\ndata: {"usage":{"model":"gpt-6-luna","modelCalls":1,"inputTokens":100,"cachedInputTokens":0,"outputTokens":20,"reasoningTokens":0,"costUsd":0.00002}}\n\n');
+  respondWith(runStarted + textDelta + runCompleted);
   const types = (await collect()).map((e) => e.type);
   assert.deepEqual(types, ["run.started", "text.delta", "run.completed"]);
 });
 
 test("conexão que cai sem evento terminal vira run.failed", async () => {
-  respondWith('event: run.started\ndata: {"runId":"r"}\n\nevent: text.delta\ndata: {"text":"oi"}\n\n');
+  respondWith(runStarted + textDelta);
   assert.equal((await collect()).at(-1)?.type, "run.failed");
 });
 
 test("erro HTTP vira run.failed", async () => {
-  respondWith('{"detail":"x"}', 422);
+  respondWith(JSON.stringify({ detail: "x" }), 422);
   const events = await collect();
   assert.equal(events.length, 1);
   assert.equal(events[0]?.type, "run.failed");
@@ -49,12 +54,12 @@ test("servidor fora do ar vira run.failed", async () => {
 });
 
 test("evento conhecido com payload fora do contrato vira run.failed", async () => {
-  respondWith('event: run.started\ndata: {"runId":"r"}\n\nevent: text.delta\ndata: {"texto":"errado"}\n\n');
+  respondWith(runStarted + sseFrame("text.delta", { texto: "errado" }));
   const last = (await collect()).at(-1);
   assert.equal(last?.type, "run.failed");
 });
 
 test("evento desconhecido é ignorado (compatibilidade futura)", async () => {
-  respondWith('event: run.started\ndata: {"runId":"r"}\n\nevent: novo.evento\ndata: {}\n\nevent: run.completed\ndata: {"usage":{"model":"gpt-6-luna","modelCalls":1,"inputTokens":100,"cachedInputTokens":0,"outputTokens":20,"reasoningTokens":0,"costUsd":0.00002}}\n\n');
+  respondWith(runStarted + sseFrame("novo.evento", {}) + runCompleted);
   assert.deepEqual((await collect()).map((e) => e.type), ["run.started", "run.completed"]);
 });
