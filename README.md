@@ -48,7 +48,8 @@ server/app/
 ├── main.py               montagem do FastAPI; create_app() é o ponto de composição
 ├── config.py             leitura do .env (falha cedo se faltar chave)
 ├── contract.py           espelho Pydantic do contrato (contract/src/events.ts)
-├── api/chat_route.py     POST /api/chat: valida e transmite em SSE
+├── api/chat_route.py     POST /api/chat: valida, aplica o limite por IP e transmite em SSE
+├── api/rate_limit.py     limite de perguntas por IP (janela deslizante)
 ├── agent/graph.py        o grafo: nós agent e tools, aresta condicional, estado
 ├── agent/run_agent.py    executa uma rodada e garante início e fim dos eventos
 ├── agent/model.py        cria o ChatOpenAI e traduz os erros do provedor
@@ -95,6 +96,7 @@ O protocolo completo está em [`contract/README.md`](contract/README.md).
 - **`content_and_artifact` na ferramenta.** O modelo lê o JSON como texto, e a interface recebe o objeto estruturado (o `artifact`) para montar o card.
 - **`handle_tool_errors=True` no `ToolNode`.** Sem isso, uma exceção na ferramenta derrubaria o grafo inteiro. Com ele, o modelo recebe o erro e continua a resposta.
 - **`recursion_limit=10`.** Permite no máximo 4 rodadas de ferramenta, o que evita um modelo preso em laço gastando tokens.
+- **Limite de 30 perguntas por hora por IP.** A API é pública e usa a sua chave: o limite barra um script em loop, e quem passa dele recebe `429` com o tempo de espera. A contagem fica em memória, então numa hospedagem serverless ela é por instância e não exata; o teto de gasto de verdade é o limite configurado no painel da OpenAI. Configurável por `RATE_LIMIT_REQUESTS` e `RATE_LIMIT_WINDOW_SECONDS` (veja `.env.example`).
 
 ## Modelo e avaliação
 
