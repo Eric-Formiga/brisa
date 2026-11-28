@@ -1,9 +1,9 @@
 import type { RunUsage } from "@chat/contract";
-import { formatTokens, formatUsd } from "@/lib/format";
+import { formatTokens, formatUsd, plural } from "@/lib/format";
 
-/** Consumo de UMA resposta, mostrado logo abaixo dela. */
+/** Consumo de uma resposta, mostrado logo abaixo dela. */
 export function UsageLine({ usage }: { usage: RunUsage }) {
-  const calls = usage.modelCalls === 1 ? "1 chamada" : `${usage.modelCalls} chamadas`;
+  const calls = plural(usage.modelCalls, "chamada", "chamadas");
   const cached = usage.cachedInputTokens > 0 ? ` (${formatTokens(usage.cachedInputTokens)} em cache)` : "";
   const reasoning = usage.reasoningTokens > 0 ? ` (${formatTokens(usage.reasoningTokens)} de raciocínio)` : "";
 

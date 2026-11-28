@@ -1,7 +1,12 @@
-const tokens = new Intl.NumberFormat("pt-BR");
+const tokenFormat = new Intl.NumberFormat("pt-BR");
 
 export function formatTokens(value: number): string {
-  return tokens.format(value);
+  return tokenFormat.format(value);
+}
+
+/** Quantidade seguida da palavra que concorda com ela: plural(1, "resposta", "respostas") → "1 resposta". */
+export function plural(n: number, singular: string, pluralForm: string): string {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
 }
 
 /** Custos por resposta são frações de centavo: mostra dígitos significativos em vez de "US$ 0,00". */
