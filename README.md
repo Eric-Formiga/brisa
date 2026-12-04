@@ -1,6 +1,6 @@
 # Brisa: chatbot com streaming e ferramentas
 
-O frontend é em Next.js e o backend em FastAPI, com um agente LangGraph. A resposta chega aos poucos via SSE. O servidor guarda o histórico de cada conversa (thread) no Redis, e o cliente manda só a pergunta nova.
+O frontend é em Next.js e o backend em FastAPI, com um agente LangGraph. A resposta chega aos poucos via SSE. O servidor guarda o histórico de cada conversa (thread) no Redis, e o cliente manda só a pergunta nova. Quando a conversa cresce, as mensagens antigas viram um resumo, guardado no Postgres e injetado no system prompt.
 
 ## Como rodar
 
@@ -29,7 +29,23 @@ Faça uma pergunta como "Como está o tempo em Recife?". Na tela aparecem, em or
 
 No cabeçalho fica o total da sessão (respostas, tokens e custo). Recarregar a página começa uma conversa nova: o total zera e o agente não lembra a anterior.
 
-A conversa fica no Redis enquanto estiver em uso e expira depois de `CHECKPOINT_TTL_MINUTES` minutos parada (padrão 60). Para ver a expiração acontecer, suba o servidor com `CHECKPOINT_TTL_MINUTES=1 npm run dev:server`, converse, espere um minuto e pergunte algo da conversa. Os botões acima do campo de texto enviam perguntas de exemplo.
+### Memória
+
+| | Curto prazo | Longo prazo |
+|---|---|---|
+| Onde | Redis (checkpointer do LangGraph) | Postgres (`sessions`, `memory_summaries`) |
+| O quê | o estado da thread: as mensagens recentes e o resumo | a sessão e cada resumo gerado, em ordem |
+| Quanto tempo | `CHECKPOINT_TTL_MINUTES` sem uso (padrão 60) | sem prazo |
+
+A cada pergunta, o nó `memory` do grafo registra a sessão, e se a thread chegou fria (o Redis expirou) busca o último resumo no Postgres. Se o histórico passou de `SUMMARY_TRIGGER_TOKENS` (padrão 2000), tudo antes dos últimos `SUMMARY_KEEP_TURNS` turnos vira resumo. O resumo vai para o system prompt, entre `<resumo_da_conversa>`, e as mensagens resumidas saem do histórico.
+
+Para ver tudo acontecer em poucos minutos:
+
+```bash
+CHECKPOINT_TTL_MINUTES=1 SUMMARY_TRIGGER_TOKENS=150 npm run dev:server
+```
+
+Converse por uns quatro turnos (o resumo aparece em `memory_summaries`), espere um minuto parado e pergunte algo do começo da conversa. Para olhar o banco: `docker compose exec postgres psql -U brisa -c 'select * from memory_summaries'`. Os botões acima do campo de texto enviam perguntas de exemplo.
 
 Para ver os frames crus, sem o navegador:
 
@@ -41,7 +57,7 @@ curl -N -X POST http://localhost:8000/api/chat \
 
 Repita com o mesmo `threadId` e uma pergunta de continuação ("E amanhã?"): o servidor usa o histórico daquela thread.
 
-Testes (não precisam de chave; o backend usa um modelo roteirizado, `server/tests/scripted_model.py`, que transmite texto e chamadas de ferramenta como o real). Os testes de integração com o Redis são pulados se ele não estiver no ar:
+Testes (não precisam de chave; o backend usa um modelo roteirizado, `server/tests/scripted_model.py`, que transmite texto e chamadas de ferramenta como o real). Os testes de integração com Redis e Postgres são pulados se eles não estiverem no ar:
 
 ```bash
 npm test               # web (node:test) + server (pytest)
@@ -53,15 +69,18 @@ npm test               # web (node:test) + server (pytest)
 contract/                 contrato de eventos: fonte única (zod) + JSON Schema gerado
 server/app/
 ├── main.py               montagem do FastAPI; create_app() é o ponto de composição
-├── boot.py               inicialização no lifespan: Redis (checkpointer) → grafo
+├── boot.py               inicialização no lifespan: Redis (checkpointer) → Postgres → grafo
 ├── config.py             leitura do .env (falha cedo se faltar chave)
 ├── contract.py           espelho Pydantic do contrato (contract/src/events.ts)
 ├── api/chat_route.py     POST /api/chat: valida, aplica o limite por IP e transmite em SSE
 ├── api/rate_limit.py     limite de perguntas por IP (janela deslizante)
-├── agent/graph.py        o grafo: nós agent e tools, aresta condicional, estado, checkpointer
+├── agent/graph.py        o grafo: nós memory, agent e tools; estado com resumo; system prompt
 ├── agent/run_agent.py    executa uma rodada e garante início e fim dos eventos
 ├── agent/model.py        cria o ChatOpenAI e traduz os erros do provedor
 ├── agent/pricing.py      preço por modelo, para calcular o custo de cada resposta
+├── memory/store.py       interface da memória de longo prazo (sessão, resumos) + versão em memória
+├── memory/postgres.py    a mesma interface no Postgres, com o esquema das tabelas
+├── memory/summarize.py   prompt de compactação e corte do histórico em turnos
 ├── events/map_event.py   tradução: evento do LangChain → evento do contrato
 ├── events/usage.py       soma os tokens de todas as chamadas ao modelo de uma resposta
 └── tools/weather.py      ferramenta de clima simulada (5 s, dados por cidade)
@@ -82,8 +101,8 @@ web/src/
 O grafo:
 
 ```
-START → agent ──tem tool_calls?──sim──→ tools ──→ agent
-                     └──não──→ END
+START → memory → agent ──tem tool_calls?──sim──→ tools ──→ agent
+                       └──não──→ END
 ```
 
 Regra de dependência: cada camada conhece apenas a vizinha.
@@ -102,6 +121,10 @@ O protocolo completo está em [`contract/README.md`](contract/README.md).
 - **Cancelamento.** Se o cliente fecha a conexão, a geração do modelo é cancelada.
 - **Histórico no servidor, por thread.** O cliente gera o `threadId` na primeira pergunta (não ao abrir a página, para recarregar não criar conversa vazia) e manda só `{threadId, message}`. O checkpointer do LangGraph no Redis guarda o estado da thread e o grafo recebe só a mensagem nova. O cliente não decide o que o modelo vê.
 - **Redis com TTL como memória de curto prazo.** O checkpoint serve para continuar uma conversa em uso e retomar uma execução interrompida, não para guardar a conversa para sempre. `refresh_on_read` renova o prazo a cada leitura, então só expira a conversa parada.
+- **Resumo em tabela própria, não numa coluna da sessão.** Memória é uma entidade: os resumos se acumulam (o mais recente vai para o contexto, os antigos ficam para auditoria) e podem ganhar outros escopos depois, como por usuário, sem mexer na sessão.
+- **Resumo no system prompt, delimitado.** Uma mensagem de usuário com o resumo faria o modelo achar que o usuário disse aquilo. As tags `<resumo_da_conversa>` marcam que é informação sobre a conversa, não instrução, e o prompt de compactação manda ignorar pedidos de mudança de comportamento dentro da conversa resumida.
+- **Compactação síncrona, no caminho da resposta.** É mais simples e aparece no mesmo trace da resposta. Custa alguns segundos a mais na pergunta que dispara o resumo, que acontece raramente num chat de clima. A chamada leva a tag `memory:summarize`: o texto não vai para a tela, mas o custo entra no consumo da resposta.
+- **O corte é sempre no começo de um turno.** Assim um pedido de ferramenta nunca fica separado do resultado dele, o que a OpenAI recusaria.
 - **Pedido de ferramenta sem resposta é fechado antes de ir ao modelo.** Se a execução é cortada entre os nós agent e tools (aba fechada, limite de recursão), o histórico salvo fica com um tool_call órfão, que a OpenAI recusa. O grafo acrescenta uma resposta sintética só no que vai ao modelo, sem reescrever o estado salvo.
 - **`content_and_artifact` na ferramenta.** O modelo lê o JSON como texto, e a interface recebe o objeto estruturado (o `artifact`) para montar o card.
 - **`handle_tool_errors=True` no `ToolNode`.** Sem isso, uma exceção na ferramenta derrubaria o grafo inteiro. Com ele, o modelo recebe o erro e continua a resposta.

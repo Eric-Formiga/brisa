@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     # Minutos sem uso até a thread expirar. Use 1 localmente para ver a expiração acontecer.
     checkpoint_ttl_minutes: float = Field(default=60, gt=0)
 
+    # Memória de longo prazo: sessões e resumos no Postgres.
+    database_url: str = "postgresql://brisa:brisa@localhost:5432/brisa"
+    # Acima de tantos tokens (estimados) no histórico, as mensagens antigas viram
+    # um resumo. Use algo bem baixo (ex.: 100) para ver a compactação acontecer.
+    summary_trigger_tokens: int = Field(default=2_000, ge=1)
+    # Turnos mais recentes que ficam inteiros no histórico depois de compactar.
+    summary_keep_turns: int = Field(default=2, ge=1)
+
     # Limite por IP: até N perguntas em qualquer janela de W segundos (padrão: 30 por hora).
     rate_limit_requests: int = Field(default=30, ge=1)
     rate_limit_window_seconds: int = Field(default=3600, ge=1)

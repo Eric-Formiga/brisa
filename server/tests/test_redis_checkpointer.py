@@ -12,6 +12,7 @@ from scripted_model import ScriptedChatModel
 
 from app.agent.graph import build_agent_graph
 from app.agent.run_agent import run_agent
+from app.memory.store import InMemoryMemoryStore
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 
@@ -41,11 +42,11 @@ async def test_history_survives_between_requests_in_redis(redis_required):
     thread = new_thread()
 
     async with AsyncRedisSaver.from_conn_string(REDIS_URL, ttl={"default_ttl": 1}) as saver:
-        graph = build_agent_graph(model, [], checkpointer=saver)
+        graph = build_agent_graph(model, [], memory=InMemoryMemoryStore(), checkpointer=saver)
         await collect(run_agent(graph, thread, "Meu nome é Ana"))
     # Outra conexão, como outro pedido (ou outra instância do servidor) faria.
     async with AsyncRedisSaver.from_conn_string(REDIS_URL, ttl={"default_ttl": 1}) as saver:
-        graph = build_agent_graph(model, [], checkpointer=saver)
+        graph = build_agent_graph(model, [], memory=InMemoryMemoryStore(), checkpointer=saver)
         await collect(run_agent(graph, thread, "Qual o meu nome?"))
 
     assert history(model.received[1]) == ["Meu nome é Ana", "Olá, Ana!", "Qual o meu nome?"]
@@ -57,7 +58,9 @@ async def test_thread_is_forgotten_after_the_ttl(redis_required):
     one_second = 1 / 60  # o TTL do checkpointer é em minutos
 
     async with AsyncRedisSaver.from_conn_string(REDIS_URL, ttl={"default_ttl": one_second}) as saver:
-        graph = build_agent_graph(ScriptedChatModel(responses=[AIMessage("Olá, Ana!")]), [], checkpointer=saver)
+        graph = build_agent_graph(
+            ScriptedChatModel(responses=[AIMessage("Olá, Ana!")]), [], memory=InMemoryMemoryStore(), checkpointer=saver
+        )
         await collect(run_agent(graph, thread, "Meu nome é Ana"))
         assert (await graph.aget_state(config)).values["messages"], "logo depois, a thread está no Redis"
 

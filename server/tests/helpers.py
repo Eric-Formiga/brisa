@@ -12,6 +12,7 @@ from langgraph.graph.state import CompiledStateGraph
 from scripted_model import ScriptedChatModel
 
 from app.agent.graph import build_agent_graph
+from app.memory.store import InMemoryMemoryStore
 from app.contract import ChatEvent
 from app.tools.weather import create_weather_tool
 
@@ -22,12 +23,20 @@ def load_schema(name: str) -> dict[str, Any]:
     return json.loads((SCHEMA_DIR / name).read_text(encoding="utf-8"))
 
 
-def graph_with(model: ScriptedChatModel, tools: Sequence[BaseTool] | None = None) -> CompiledStateGraph:
-    """Grafo real com checkpointer em memória; por padrão com a ferramenta de clima real, sem a latência de 5 s."""
+def graph_with(
+    model: ScriptedChatModel,
+    tools: Sequence[BaseTool] | None = None,
+    *,
+    memory: InMemoryMemoryStore | None = None,
+    **options: Any,
+) -> CompiledStateGraph:
+    """Grafo real com checkpointer e memória em memória; por padrão com a ferramenta de clima real, sem a latência de 5 s."""
     return build_agent_graph(
         model,
         tools if tools is not None else [create_weather_tool(delay_seconds=0)],
-        checkpointer=InMemorySaver(),
+        memory=memory if memory is not None else InMemoryMemoryStore(),
+        checkpointer=options.pop("checkpointer", InMemorySaver()),
+        **options,
     )
 
 

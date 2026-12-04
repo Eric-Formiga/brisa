@@ -27,6 +27,7 @@ from app.agent.graph import build_agent_graph
 from app.agent.model import create_chat_model
 from app.agent.run_agent import run_agent
 from app.config import Settings
+from app.memory.store import InMemoryMemoryStore
 from app.contract import RunCompleted, RunFailed, RunUsage, TextDelta, ToolStarted
 from app.tools.weather import create_weather_tool, simulate_weather
 
@@ -246,7 +247,9 @@ async def main(repeats: int) -> None:
     for model_name, effort in CONFIGS:
         label = f"{model_name} / {effort}"
         overrides = {"openai_model": model_name, "openai_reasoning_effort": effort}
-        graph = build_agent_graph(create_chat_model(settings.model_copy(update=overrides)), tools)
+        graph = build_agent_graph(
+            create_chat_model(settings.model_copy(update=overrides)), tools, memory=InMemoryMemoryStore()
+        )
         attempts: list[Attempt] = []
         results[label] = attempts
         for case in CASES:

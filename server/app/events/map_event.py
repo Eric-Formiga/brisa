@@ -21,11 +21,17 @@ from app.contract import (
     ToolStartedData,
     ToolSucceededData,
 )
+from app.memory.summarize import SUMMARY_TAG
 
 TOOL_ERROR_MESSAGE = "A ferramenta falhou ao executar."
 
 
 def map_stream_event(event: StreamEvent) -> ChatEvent | None:
+    if SUMMARY_TAG in event.get("tags", []):
+        # A chamada que compacta a conversa também transmite tokens, mas o resumo
+        # é interno: vai para o system prompt, não para a tela. (O consumo dela
+        # continua contado em usage.py: é custo desta resposta.)
+        return None
     data = event["data"]
     # O run_id de uma execução de ferramenta é o mesmo no start e no end/error,
     # então serve como callId para ligar os dois eventos.
