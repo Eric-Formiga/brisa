@@ -1,7 +1,8 @@
 """Transporte HTTP: valida a requisição, aplica o limite por IP e entrega os eventos como SSE.
 
-Não interpreta eventos do LangChain: só repassa o que run_agent produz. Recebe
-o grafo compilado apenas para entregá-lo a run_agent. O enquadramento dos
+Não interpreta eventos do LangChain: só repassa o que run_agent produz. Pega o
+grafo compilado em app.state (posto lá pelo lifespan ou por build_app) apenas
+para entregá-lo a run_agent. O enquadramento dos
 frames (event:/data:/linha em branco) e o keep-alive ficam com o SSE nativo
 do FastAPI (EventSourceResponse + ServerSentEvent).
 """
@@ -18,8 +19,11 @@ from app.api.rate_limit import RateLimiter, client_ip
 from app.contract import ChatRequest
 
 
+def current_graph(http: Request) -> CompiledStateGraph:
+    return http.app.state.graph
+
+
 def build_chat_router(
-    graph: CompiledStateGraph,
     *,
     rate_limiter: RateLimiter | None = None,
     trust_proxy_headers: bool = False,
@@ -40,8 +44,10 @@ def build_chat_router(
 
     # Corpo inválido → 422, e limite estourado → 429, ambos antes de abrir o stream.
     @router.post("/api/chat", response_class=EventSourceResponse, dependencies=[Depends(enforce_rate_limit)])
-    async def chat(request: ChatRequest) -> AsyncIterator[ServerSentEvent]:
-        async for event in run_agent(graph, request.messages):
+    async def chat(
+        request: ChatRequest, graph: CompiledStateGraph = Depends(current_graph)
+    ) -> AsyncIterator[ServerSentEvent]:
+        async for event in run_agent(graph, str(request.thread_id), request.message):
             # Frame: event: <type>\ndata: <JSON de data em uma linha>\n\n
             yield ServerSentEvent(event=event.type, data=event.data)
 

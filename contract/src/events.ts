@@ -14,22 +14,17 @@ import { z } from "zod";
 // Requisição: POST /api/chat
 // ---------------------------------------------------------------------------
 
-/** Tamanho máximo do `content` de cada mensagem. */
+/** Tamanho máximo da mensagem enviada a cada pedido. */
 export const MAX_MESSAGE_CHARS = 8_000;
-/** Máximo de mensagens no histórico enviado a cada pedido. */
-export const MAX_MESSAGES = 50;
-
-export const ChatMessageSchema = z.object({
-  role: z.enum(["user", "assistant"]),
-  content: z.string().min(1).max(MAX_MESSAGE_CHARS),
-});
 
 export const ChatRequestSchema = z.object({
-  // O servidor é stateless: o cliente envia o histórico (só texto) a cada pedido.
-  messages: z.array(ChatMessageSchema).min(1).max(MAX_MESSAGES),
+  // A conversa (thread) a que a mensagem pertence. O cliente gera o id na
+  // primeira pergunta e o repete nas seguintes; o servidor guarda o histórico
+  // e reconstrói o contexto a partir dele. O histórico nunca vai no pedido.
+  threadId: z.uuid(),
+  message: z.string().min(1).max(MAX_MESSAGE_CHARS),
 });
 
-export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 
 // ---------------------------------------------------------------------------

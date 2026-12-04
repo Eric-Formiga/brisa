@@ -3,14 +3,13 @@
 import time
 
 import pytest
-from helpers import collect, compact_types, graph_with, wire
+from helpers import collect, compact_types, graph_with, new_thread, wire
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 from scripted_model import ScriptedChatModel, failing_model, text_model, tool_call
 
 from app.agent.run_agent import run_agent
 from app.contract import (
-    ChatMessage,
     RunCompleted,
     RunFailed,
     RunStarted,
@@ -20,8 +19,8 @@ from app.contract import (
 )
 from app.tools.weather import create_weather_tool, simulate_weather
 
-GREETING = [ChatMessage(role="user", content="Oi!")]
-WEATHER_QUESTION = [ChatMessage(role="user", content="Como está o tempo em Recife?")]
+GREETING = "Oi!"
+WEATHER_QUESTION = "Como está o tempo em Recife?"
 
 
 def weather_model() -> ScriptedChatModel:
@@ -37,7 +36,7 @@ def weather_model() -> ScriptedChatModel:
 
 
 async def test_streams_text_between_start_and_completed():
-    events = await collect(run_agent(graph_with(text_model("Olá! Como posso ajudar hoje?")), GREETING))
+    events = await collect(run_agent(graph_with(text_model("Olá! Como posso ajudar hoje?")), new_thread(), GREETING))
 
     assert compact_types(events) == ["run.started", "text.delta", "run.completed"]
     deltas = [e for e in events if isinstance(e, TextDelta)]
@@ -46,7 +45,7 @@ async def test_streams_text_between_start_and_completed():
 
 
 async def test_model_failure_ends_with_run_failed_after_partial_text():
-    events = await collect(run_agent(graph_with(failing_model(after_chunks=3)), GREETING))
+    events = await collect(run_agent(graph_with(failing_model(after_chunks=3)), new_thread(), GREETING))
 
     assert isinstance(events[0], RunStarted)
     assert isinstance(events[-1], RunFailed)
@@ -58,7 +57,7 @@ async def test_model_failure_ends_with_run_failed_after_partial_text():
 
 
 async def test_weather_question_streams_text_then_tool_then_text():
-    events = await collect(run_agent(graph_with(weather_model()), WEATHER_QUESTION))
+    events = await collect(run_agent(graph_with(weather_model()), new_thread(), WEATHER_QUESTION))
 
     assert compact_types(events) == [
         "run.started",
@@ -82,7 +81,7 @@ async def test_tool_started_is_emitted_before_the_tool_finishes():
     graph = graph_with(weather_model(), [create_weather_tool(delay_seconds=0.3)])
 
     arrivals: dict[str, float] = {}
-    async for event in run_agent(graph, WEATHER_QUESTION):
+    async for event in run_agent(graph, new_thread(), WEATHER_QUESTION):
         arrivals.setdefault(event.type, time.monotonic())
 
     assert arrivals["tool.completed"] - arrivals["tool.started"] >= 0.3
@@ -97,7 +96,7 @@ async def test_tool_failure_does_not_fail_the_run():
     model = ScriptedChatModel(
         responses=[tool_call("get_weather", city="Recife"), AIMessage("Não consegui consultar agora.")]
     )
-    events = await collect(run_agent(graph_with(model, [get_weather]), WEATHER_QUESTION))
+    events = await collect(run_agent(graph_with(model, [get_weather]), new_thread(), WEATHER_QUESTION))
 
     completed = next(e for e in events if isinstance(e, ToolCompleted))
     assert completed.data.status == "error"
@@ -114,7 +113,7 @@ async def test_tool_failure_does_not_fail_the_run():
     ids=["texto", "falha-do-modelo", "clima"],
 )
 async def test_exactly_one_terminal_event(model):
-    events = await collect(run_agent(graph_with(model), WEATHER_QUESTION))
+    events = await collect(run_agent(graph_with(model), new_thread(), WEATHER_QUESTION))
     terminals = [e for e in events if isinstance(e, (RunCompleted, RunFailed))]
     assert len(terminals) == 1 and events[-1] is terminals[0]
 
@@ -125,7 +124,7 @@ async def test_exactly_one_terminal_event(model):
     ids=["texto", "falha-do-modelo", "clima"],
 )
 async def test_every_event_matches_the_shared_contract(model, event_validator, weather_validator):
-    for event in await collect(run_agent(graph_with(model), WEATHER_QUESTION)):
+    for event in await collect(run_agent(graph_with(model), new_thread(), WEATHER_QUESTION)):
         event_validator.validate(wire(event))
         if isinstance(event, ToolCompleted) and event.data.status == "success":
             weather_validator.validate(event.data.output)

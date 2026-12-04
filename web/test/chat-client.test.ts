@@ -23,7 +23,7 @@ const runCompleted = sseFrame("run.completed", { usage: usage() });
 
 async function collect(): Promise<ChatEvent[]> {
   const events: ChatEvent[] = [];
-  const request = { messages: [{ role: "user" as const, content: "Oi" }] };
+  const request = { threadId: "3f12ca05-1c39-49d9-ae5a-e5e8da450fbc", message: "Oi" };
   for await (const e of streamChat("http://api", request, new AbortController().signal)) events.push(e);
   return events;
 }

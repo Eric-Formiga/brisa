@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     openai_reasoning_effort: Literal["none", "low", "medium", "high", "xhigh", "max"] = "low"
     web_origin: str = "http://localhost:3000"
 
+    # Memória de curto prazo: o checkpointer do LangGraph no Redis.
+    redis_url: str = "redis://localhost:6379"
+    # Minutos sem uso até a thread expirar. Use 1 localmente para ver a expiração acontecer.
+    checkpoint_ttl_minutes: float = Field(default=60, gt=0)
+
     # Limite por IP: até N perguntas em qualquer janela de W segundos (padrão: 30 por hora).
     rate_limit_requests: int = Field(default=30, ge=1)
     rate_limit_window_seconds: int = Field(default=3600, ge=1)

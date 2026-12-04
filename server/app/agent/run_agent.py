@@ -5,16 +5,15 @@ Garantia: o primeiro evento é run.started e o último é exatamente um terminal
 """
 
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import HumanMessage
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agent.model import describe_model_error
 from app.contract import (
     ChatEvent,
-    ChatMessage,
     RunCompleted,
     RunCompletedData,
     RunFailed,
@@ -32,9 +31,11 @@ logger = logging.getLogger(__name__)
 RECURSION_LIMIT = 10
 
 
-async def run_agent(
-    graph: CompiledStateGraph, messages: Sequence[ChatMessage]
-) -> AsyncIterator[ChatEvent]:
+async def run_agent(graph: CompiledStateGraph, thread_id: str, message: str) -> AsyncIterator[ChatEvent]:
+    """Responde `message` dentro da conversa `thread_id`.
+
+    Só a mensagem nova entra no grafo: o histórico da thread vem do checkpointer.
+    """
     usage = UsageTally()  # tokens e custo desta resposta, enviados no evento terminal
     yield RunStarted(data=RunStartedData(run_id=str(uuid4())))
     try:
@@ -42,8 +43,8 @@ async def run_agent(
         # langchain-protocol 0.0.x (pré-estável). Só este módulo e map_event
         # mudariam numa migração.
         async for event in graph.astream_events(
-            {"messages": _to_langchain(messages)},
-            config={"recursion_limit": RECURSION_LIMIT},
+            {"messages": [HumanMessage(message)]},
+            config={"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT},
             version="v2",
         ):
             usage.observe(event)
@@ -59,8 +60,3 @@ async def run_agent(
         return
     yield RunCompleted(data=RunCompletedData(usage=usage.summary()))
 
-
-def _to_langchain(messages: Sequence[ChatMessage]) -> list[BaseMessage]:
-    return [
-        HumanMessage(m.content) if m.role == "user" else AIMessage(m.content) for m in messages
-    ]

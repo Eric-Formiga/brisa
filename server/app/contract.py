@@ -14,6 +14,7 @@ nativo do FastAPI serializa `data` com `model_dump_json()` sem `by_alias`.
 """
 
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -32,19 +33,15 @@ NonEmpty = Annotated[str, Field(min_length=1)]
 
 # --- Requisição: POST /api/chat ---------------------------------------------
 
-# Mesmos nomes e valores das constantes do contrato TypeScript; mantenha iguais.
+# Mesmo nome e valor da constante do contrato TypeScript; mantenha iguais.
 MAX_MESSAGE_CHARS = 8_000
-MAX_MESSAGES = 50
-
-
-class ChatMessage(_Wire):
-    role: Literal["user", "assistant"]
-    content: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE_CHARS)]
 
 
 class ChatRequest(_Wire):
-    # Servidor stateless: o cliente envia o histórico (só texto) a cada pedido.
-    messages: Annotated[list[ChatMessage], Field(min_length=1, max_length=MAX_MESSAGES)]
+    # Só a mensagem nova e a conversa a que ela pertence: o histórico fica no
+    # servidor (checkpointer) e é reconstruído a partir do thread_id.
+    thread_id: UUID
+    message: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE_CHARS)]
 
 
 # --- Eventos do stream SSE ----------------------------------------------------

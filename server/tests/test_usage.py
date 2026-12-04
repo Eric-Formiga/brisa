@@ -1,13 +1,13 @@
 """Consumo de tokens e custo por resposta."""
 
 import pytest
-from helpers import collect, graph_with, stream_event
+from helpers import collect, graph_with, new_thread, stream_event
 from langchain_core.messages import AIMessage
 from scripted_model import ScriptedChatModel, tool_call, usage_metadata
 
 from app.agent.pricing import cost_usd, price_for
 from app.agent.run_agent import run_agent
-from app.contract import ChatMessage, RunCompleted
+from app.contract import RunCompleted
 from app.events.usage import UsageTally
 
 
@@ -57,9 +57,8 @@ async def test_run_completed_carries_the_usage_of_the_whole_response():
             AIMessage("Em Recife faz calor.", usage_metadata=usage_metadata(281, 44)),
         ]
     )
-    question = [ChatMessage(role="user", content="Como está o tempo em Recife?")]
 
-    events = await collect(run_agent(graph_with(model), question))
+    events = await collect(run_agent(graph_with(model), new_thread(), "Como está o tempo em Recife?"))
 
     completed = events[-1]
     assert isinstance(completed, RunCompleted)

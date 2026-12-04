@@ -9,11 +9,11 @@ e os testes dele validam cada evento contra o JSON Schema gerado em [`schema/`](
 `POST /api/chat` com `Content-Type: application/json`:
 
 ```json
-{ "messages": [{ "role": "user", "content": "Como está o tempo em Recife?" }] }
+{ "threadId": "3f12ca05-1c39-49d9-ae5a-e5e8da450fbc", "message": "Como está o tempo em Recife?" }
 ```
 
-- `messages`: de 1 a 50 itens; `role` é `user` ou `assistant`; `content` tem de 1 a 8000 caracteres.
-- O servidor não guarda estado: o cliente manda o histórico (só texto) em cada pedido.
+- `threadId`: UUID da conversa. O cliente gera na primeira pergunta e repete nas seguintes.
+- `message`: a pergunta nova, de 1 a 8000 caracteres. O histórico nunca vai no pedido: o servidor guarda o estado de cada thread e reconstrói o contexto a partir dele.
 - Corpo inválido → `422` com JSON, **antes** de abrir o stream. O cliente trata qualquer status diferente de 2xx como falha.
 - Limite por IP estourado (padrão: 30 perguntas por hora) → `429`, também antes do stream, com o cabeçalho `Retry-After` em segundos. O cliente transforma isso em "Tente de novo em N min".
 
@@ -111,5 +111,5 @@ O `output` de `tool.completed` depende da ferramenta. A interface renderiza o ca
 
 1. Edite `src/events.ts`.
 2. Rode `npm run build:schema`, que regenera `schema/*.json` (eventos, requisição e `weather-report`).
-3. Atualize `server/app/contract.py` (os limites `MAX_MESSAGE_CHARS` e `MAX_MESSAGES` também existem lá, com os mesmos nomes).
+3. Atualize `server/app/contract.py` (o limite `MAX_MESSAGE_CHARS` também existe lá, com o mesmo nome).
 4. Rode `npm test`. O teste `test_every_event_matches_the_shared_contract` falha se os dois lados divergirem.

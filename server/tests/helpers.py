@@ -4,8 +4,10 @@ import json
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.tools import BaseTool
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
 from scripted_model import ScriptedChatModel
 
@@ -21,8 +23,17 @@ def load_schema(name: str) -> dict[str, Any]:
 
 
 def graph_with(model: ScriptedChatModel, tools: Sequence[BaseTool] | None = None) -> CompiledStateGraph:
-    """Grafo real; por padrão com a ferramenta de clima real, sem a latência de 5 s."""
-    return build_agent_graph(model, tools if tools is not None else [create_weather_tool(delay_seconds=0)])
+    """Grafo real com checkpointer em memória; por padrão com a ferramenta de clima real, sem a latência de 5 s."""
+    return build_agent_graph(
+        model,
+        tools if tools is not None else [create_weather_tool(delay_seconds=0)],
+        checkpointer=InMemorySaver(),
+    )
+
+
+def new_thread() -> str:
+    """Id de uma conversa nova, no formato que o cliente gera (UUID)."""
+    return str(uuid4())
 
 
 async def collect(stream: AsyncIterator[ChatEvent]) -> list[ChatEvent]:

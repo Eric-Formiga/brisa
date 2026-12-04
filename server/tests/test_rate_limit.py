@@ -88,7 +88,7 @@ def test_trusted_proxy_without_the_header_falls_back_to_the_connection_ip():
 
 # --- HTTP -------------------------------------------------------------------------
 
-BODY = {"messages": [{"role": "user", "content": "Oi!"}]}
+BODY = {"threadId": "3f12ca05-1c39-49d9-ae5a-e5e8da450fbc", "message": "Oi!"}
 
 
 def client_with_limit(max_requests: int) -> httpx.AsyncClient:

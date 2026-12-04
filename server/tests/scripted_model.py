@@ -24,6 +24,13 @@ class ScriptedChatModel(BaseChatModel):
     fail_after_chunks: int | None = None  # simula falha do provedor no meio do stream
     model: str = "gpt-6-luna"  # vira ls_model_name nos eventos, como no ChatOpenAI
     _cursor: int = PrivateAttr(default=0)
+    # O que o modelo recebeu em cada chamada, em ordem: é por aqui que os testes
+    # de memória verificam o histórico que chegou ao modelo.
+    _received: list[list[BaseMessage]] = PrivateAttr(default_factory=list)
+
+    @property
+    def received(self) -> list[list[BaseMessage]]:
+        return self._received
 
     @property
     def _llm_type(self) -> str:
@@ -32,7 +39,8 @@ class ScriptedChatModel(BaseChatModel):
     def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedChatModel":
         return self  # o roteiro já sabe quais ferramentas chamar
 
-    def _next(self) -> AIMessage:
+    def _next(self, messages: list[BaseMessage]) -> AIMessage:
+        self._received.append(list(messages))
         message = self.responses[self._cursor]
         self._cursor += 1
         return message
@@ -44,7 +52,7 @@ class ScriptedChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
-        return ChatResult(generations=[ChatGeneration(message=self._next())])
+        return ChatResult(generations=[ChatGeneration(message=self._next(messages))])
 
     def _stream(
         self,
@@ -53,7 +61,7 @@ class ScriptedChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
-        message = self._next()
+        message = self._next(messages)
         # Divide depois de cada espaço, que fica grudado na palavra anterior ("Olá! ", "Como "),
         # como os tokens de um modelo real.
         chunks = [AIMessageChunk(content=piece) for piece in re.split(r"(?<=\s)", str(message.content)) if piece]

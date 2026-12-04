@@ -1,0 +1,24 @@
+# Infra local da memória do agente:  docker compose up -d
+# - redis:    checkpointer do LangGraph (memória de curto prazo, com TTL).
+#             A imagem redis:8 já traz os módulos JSON e Query Engine que o
+#             langgraph-checkpoint-redis exige.
+# - postgres: memória de longo prazo (sessões e resumos), sem prazo de validade.
+services:
+  redis:
+    image: redis:8
+    ports:
+      - "6379:6379"
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: brisa
+      POSTGRES_PASSWORD: brisa
+      POSTGRES_DB: brisa
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+volumes:
+  postgres-data:

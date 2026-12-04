@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass
 from statistics import mean
 from typing import Literal
+from uuid import uuid4
 
 from langgraph.graph.state import CompiledStateGraph
 
@@ -26,7 +27,7 @@ from app.agent.graph import build_agent_graph
 from app.agent.model import create_chat_model
 from app.agent.run_agent import run_agent
 from app.config import Settings
-from app.contract import ChatMessage, RunCompleted, RunFailed, RunUsage, TextDelta, ToolStarted
+from app.contract import RunCompleted, RunFailed, RunUsage, TextDelta, ToolStarted
 from app.tools.weather import create_weather_tool, simulate_weather
 
 # (modelo, esforço de raciocínio). Os preços vêm de app/agent/pricing.py, a mesma
@@ -93,7 +94,7 @@ async def run_question(graph: CompiledStateGraph, question: str) -> Run:
     failure: str | None = None
     start = time.monotonic()
 
-    async for event in run_agent(graph, [ChatMessage(role="user", content=question)]):
+    async for event in run_agent(graph, str(uuid4()), question):
         if isinstance(event, (TextDelta, ToolStarted)) and first_signal is None:
             first_signal = time.monotonic() - start
         if isinstance(event, ToolStarted):

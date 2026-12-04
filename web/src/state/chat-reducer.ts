@@ -4,7 +4,7 @@
 // Glossário:
 // - Turn: item da conversa na tela (pergunta do usuário ou resposta do assistente).
 // - Part: pedaço ordenado de uma resposta (texto ou ferramenta).
-// - ChatMessage (do contrato): o que vai ao servidor; montado em chat-history.ts.
+// - ChatRequest (do contrato): o que vai ao servidor; montado em chat-request.ts.
 //
 // Status: AssistantTurn vai de streaming para completed ou failed, como
 // run.completed/run.failed. ToolPart vai de running para success ou error,

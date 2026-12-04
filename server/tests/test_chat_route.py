@@ -4,13 +4,14 @@ import json
 
 import httpx
 import jsonschema
+import pytest
 from helpers import graph_with, load_schema
 from scripted_model import text_model
 
 from app.contract import ChatRequest
 from app.main import build_app
 
-VALID_BODY = {"messages": [{"role": "user", "content": "Oi!"}]}
+VALID_BODY = {"threadId": "3f12ca05-1c39-49d9-ae5a-e5e8da450fbc", "message": "Oi!"}
 
 
 def client_for(reply: str) -> httpx.AsyncClient:
@@ -42,9 +43,19 @@ async def test_post_chat_streams_sse_frames_in_contract_order():
     assert "".join(data["text"] for name, data in frames if name == "text.delta") == "Olá mundo"
 
 
-async def test_invalid_body_is_rejected_before_streaming():
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"message": "Oi!"},  # sem threadId
+        {"threadId": "conversa-1", "message": "Oi!"},  # threadId que não é UUID
+        {"threadId": VALID_BODY["threadId"], "message": ""},
+        {"messages": [{"role": "user", "content": "Oi!"}]},  # formato antigo, com histórico
+    ],
+    ids=["sem-thread", "thread-invalida", "mensagem-vazia", "formato-antigo"],
+)
+async def test_invalid_body_is_rejected_before_streaming(body):
     async with client_for("não deve rodar") as client:
-        response = await client.post("/api/chat", json={"messages": []})
+        response = await client.post("/api/chat", json=body)
     assert response.status_code == 422
 
 
