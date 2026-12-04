@@ -8,11 +8,23 @@ chave de API.
 from pathlib import Path
 from typing import Literal
 
+from dotenv import load_dotenv
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # server/app/config.py → raiz do projeto, onde fica o .env
 ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+
+
+def export_env_file(path: Path = ROOT_ENV) -> None:
+    """Copia as variáveis do .env para o ambiente do processo, sem sobrescrever as que já existem.
+
+    Settings lê o .env só para dentro de si. Bibliotecas que leem os.environ
+    direto, como o LangSmith (LANGSMITH_TRACING, LANGSMITH_API_KEY,
+    LANGSMITH_PROJECT), não enxergariam o que está lá. Variável definida no
+    ambiente (ex.: na hospedagem) continua valendo sobre o arquivo.
+    """
+    load_dotenv(path, override=False)
 
 
 class Settings(BaseSettings):

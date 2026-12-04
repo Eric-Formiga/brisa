@@ -17,7 +17,7 @@ from langgraph.graph.state import CompiledStateGraph
 from app.api.chat_route import build_chat_router
 from app.api.rate_limit import RateLimiter
 from app.boot import boot
-from app.config import Settings
+from app.config import Settings, export_env_file
 
 Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
@@ -52,6 +52,7 @@ def build_app(
 
 
 def create_app() -> FastAPI:
+    export_env_file()  # antes de tudo: o tracing do LangSmith lê o ambiente do processo
     settings = Settings()  # falha cedo, na inicialização, se faltar configuração
 
     @asynccontextmanager

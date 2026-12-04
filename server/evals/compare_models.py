@@ -26,7 +26,7 @@ from langgraph.graph.state import CompiledStateGraph
 from app.agent.graph import build_agent_graph
 from app.agent.model import create_chat_model
 from app.agent.run_agent import run_agent
-from app.config import Settings
+from app.config import Settings, export_env_file
 from app.memory.store import InMemoryMemoryStore
 from app.contract import RunCompleted, RunFailed, RunUsage, TextDelta, ToolStarted
 from app.tools.weather import create_weather_tool, simulate_weather
@@ -240,6 +240,7 @@ def print_summary(results: dict[str, list[Attempt]]) -> None:
 
 
 async def main(repeats: int) -> None:
+    export_env_file()  # o tracing do LangSmith, se ligado no .env, lê o ambiente do processo
     settings = Settings()
     tools = [create_weather_tool(delay_seconds=0)]
     results: dict[str, list[Attempt]] = {}

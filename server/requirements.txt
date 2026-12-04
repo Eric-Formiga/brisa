@@ -4,6 +4,7 @@ langgraph>=1.2,<2
 langchain-core>=1.8,<2
 langchain-openai>=1.8,<2
 pydantic-settings>=2.16,<3
+python-dotenv>=1.1,<2
 langgraph-checkpoint-redis>=0.6,<0.7
 psycopg[binary,pool]>=3.3,<4
 # 1.46 mudou a assinatura de _logs.get_logger e quebra a telemetria do FastAPI 0.165
