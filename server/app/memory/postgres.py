@@ -4,8 +4,11 @@ Sem ferramenta de migração por enquanto: o esquema só cresce com tabelas e
 colunas novas. Quando precisar alterar o que existe, entra uma (ex.: Alembic).
 """
 
+from collections.abc import Sequence
 from uuid import UUID
 
+from langchain_core.messages import BaseMessage, message_to_dict, messages_from_dict
+from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from app.memory.store import WEB_PLATFORM, Session, Summary, session_title
@@ -29,6 +32,19 @@ CREATE TABLE IF NOT EXISTS memory_summaries (
 
 -- O acesso é sempre "o resumo mais recente desta thread".
 CREATE INDEX IF NOT EXISTS memory_summaries_thread_latest ON memory_summaries (thread_id, id DESC);
+
+-- Cada mensagem completa (nunca os deltas do streaming), na ordem da conversa.
+-- message é o JSON que o LangChain produz (message_to_dict): ao reconstruir,
+-- volta a ser a mesma mensagem, sem adaptador entre o banco e o agente.
+-- A chave (thread_id, seq) também é o índice da consulta "depois da seq N".
+CREATE TABLE IF NOT EXISTS transcript (
+    thread_id   uuid        NOT NULL REFERENCES sessions (thread_id) ON DELETE CASCADE,
+    seq         integer     NOT NULL CHECK (seq > 0),
+    kind        text        NOT NULL,
+    message     jsonb       NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (thread_id, seq)
+);
 """
 
 
@@ -80,3 +96,27 @@ class PostgresMemoryStore:
                 "INSERT INTO memory_summaries (thread_id, content, messages_covered) VALUES (%s, %s, %s)",
                 (UUID(thread_id), summary.content, summary.messages_covered),
             )
+
+    async def append_transcript(self, thread_id: str, entries: Sequence[tuple[int, BaseMessage]]) -> None:
+        if not entries:
+            return
+        thread = UUID(thread_id)
+        async with self._pool.connection() as conn, conn.cursor() as cursor:
+            # ON CONFLICT DO NOTHING: o mesmo trecho pode ser gravado de novo
+            # (ex.: no começo do turno seguinte a uma rodada que falhou) sem duplicar.
+            await cursor.executemany(
+                """
+                INSERT INTO transcript (thread_id, seq, kind, message) VALUES (%s, %s, %s, %s)
+                ON CONFLICT (thread_id, seq) DO NOTHING
+                """,
+                [(thread, seq, message.type, Jsonb(message_to_dict(message))) for seq, message in entries],
+            )
+
+    async def transcript_after(self, thread_id: str, seq: int) -> list[BaseMessage]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                "SELECT message FROM transcript WHERE thread_id = %s AND seq > %s ORDER BY seq",
+                (UUID(thread_id), seq),
+            )
+            rows = await cursor.fetchall()
+        return messages_from_dict([row[0] for row in rows])

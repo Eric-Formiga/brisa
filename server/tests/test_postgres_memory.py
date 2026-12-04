@@ -5,7 +5,7 @@ import os
 import psycopg
 import pytest
 from helpers import collect, graph_with, new_thread
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from psycopg_pool import AsyncConnectionPool
 from scripted_model import ScriptedChatModel
@@ -70,9 +70,60 @@ async def test_summary_survives_the_checkpoint_expiring(store):
     await collect(run_agent(graph, thread, "Tudo bem?"))
 
     # Checkpointer novo e vazio = o Redis depois do TTL. Só o Postgres sabe da conversa.
+    # Limite alto aqui para a reconstrução não ser resumida de novo neste turno.
     later_model = ScriptedChatModel(responses=[AIMessage("Ana")])
-    expired = graph_with(later_model, memory=store, checkpointer=InMemorySaver(), summary_policy=policy)
+    expired = graph_with(later_model, memory=store, checkpointer=InMemorySaver())
     await collect(run_agent(expired, thread, "Qual o meu nome?"))
 
-    system = later_model.received[0][0]
+    system, *history = later_model.received[0]
     assert isinstance(system, SystemMessage) and "A usuária se chama Ana." in system.text
+    # O turno que o resumo não cobre volta do transcript.
+    assert [m.text for m in history] == ["Tudo bem?", "Prazer!", "Qual o meu nome?"]
+
+
+# --- Transcript ---------------------------------------------------------------------
+
+
+async def test_transcript_round_trips_whole_messages_through_jsonb(store):
+    thread = new_thread()
+    await store.touch_session(thread, "Tempo em Recife?")
+    asked = AIMessage("", tool_calls=[{"name": "get_weather", "args": {"city": "Recife"}, "id": "c1"}], id="ai-1")
+    answer = ToolMessage('{"tempC": 30}', tool_call_id="c1", name="get_weather", artifact={"tempC": 30})
+
+    await store.append_transcript(thread, [(1, HumanMessage("Tempo em Recife?")), (2, asked), (3, answer)])
+    human, ai, tool = await store.transcript_after(thread, 0)
+
+    assert human.text == "Tempo em Recife?"
+    assert (ai.id, ai.tool_calls[0]["name"], ai.tool_calls[0]["args"]) == ("ai-1", "get_weather", {"city": "Recife"})
+    assert (tool.tool_call_id, tool.name, tool.artifact) == ("c1", "get_weather", {"tempC": 30})
+    assert [m.text for m in await store.transcript_after(thread, 2)] == ['{"tempC": 30}']
+
+
+async def test_recording_the_same_seq_twice_keeps_the_first(store):
+    thread = new_thread()
+    await store.touch_session(thread, "Oi")
+    await store.append_transcript(thread, [(1, HumanMessage("Oi"))])
+    await store.append_transcript(thread, [(1, HumanMessage("outra coisa")), (2, AIMessage("Olá!"))])
+
+    assert [m.text for m in await store.transcript_after(thread, 0)] == ["Oi", "Olá!"]
+
+
+async def test_trip_mentioned_after_the_last_summary_survives_the_checkpoint_expiring(store):
+    """O caso da Salvador: o nome está no resumo, a viagem só nos turnos que ele não cobre."""
+    thread = new_thread()
+    model = ScriptedChatModel(
+        responses=[AIMessage("Oi, Ana!"), AIMessage("Ana mora em Recife."), AIMessage("Boa viagem!")]
+    )
+    policy = SummaryPolicy(trigger_tokens=1, keep_turns=1)
+    graph = graph_with(model, memory=store, summary_policy=policy)
+    await collect(run_agent(graph, thread, "Sou a Ana, de Recife"))
+    await collect(run_agent(graph, thread, "Sexta vou para Salvador"))
+
+    later = ScriptedChatModel(responses=[AIMessage("Você é a Ana e vai para Salvador.")])
+    expired = graph_with(later, memory=store, checkpointer=InMemorySaver())
+    await collect(run_agent(expired, thread, "Quem sou eu e para onde vou?"))
+
+    system, *history = later.received[0]
+    assert "Ana mora em Recife." in system.text
+    assert [m.text for m in history] == ["Sexta vou para Salvador", "Boa viagem!", "Quem sou eu e para onde vou?"]
+

@@ -1,11 +1,18 @@
 """Topologia do agente. Só sabe montar o grafo: não conhece HTTP nem SSE.
 
     START → memory → agent ──tem tool_calls?──sim──→ tools ──→ agent
-                           └──não──→ END
+                           └──não──→ persist → END
 
-- memory: registra a sessão, recupera o resumo durável se a thread chegou
-  fria (o checkpoint expirou) e compacta o histórico quando ele passa do limite.
+- memory: registra a sessão; se a thread chegou nova ou fria (o checkpoint
+  expirou), reconstrói o contexto do Postgres (último resumo + mensagens do
+  transcript depois dele); grava a pergunta no transcript; e compacta o
+  histórico quando ele passa do limite.
 - agent ⇄ tools: o laço se repete até o modelo responder sem pedir ferramenta.
+- persist: grava no transcript o que o turno produziu (respostas e ferramentas).
+
+Numeração do transcript: state["messages"][i] é a mensagem de número
+summarized_messages + i + 1 da conversa, porque o resumo sempre tira um prefixo
+da lista. transcript_seq diz até que número já foi gravado.
 """
 
 from collections.abc import Sequence
@@ -17,7 +24,8 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
-from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
@@ -40,6 +48,9 @@ class AgentState(MessagesState):
     summary: NotRequired[str | None]
     # Quantas mensagens, desde o início da conversa, o resumo cobre.
     summarized_messages: NotRequired[int]
+    # Quantas mensagens, desde o início da conversa, já estão no transcript.
+    # Ausente = estado recém-criado: thread nova, ou fria (o checkpoint expirou).
+    transcript_seq: NotRequired[int]
 
 
 def build_system_prompt(summary: str | None) -> str:
@@ -73,33 +84,59 @@ def build_agent_graph(
     """
     model_with_tools = model.bind_tools(tools)
 
+    async def flush(thread_id: str, messages: Sequence[BaseMessage], covered: int, written: int) -> int:
+        """Grava no transcript as mensagens ainda não gravadas; devolve até que número está gravado."""
+        pending = [(covered + i + 1, m) for i, m in enumerate(messages) if covered + i + 1 > written]
+        await memory.append_transcript(thread_id, pending)
+        return covered + len(messages)
+
     async def remember(state: AgentState, config: RunnableConfig) -> dict:
         thread_id = config["configurable"]["thread_id"]
-        messages = state["messages"]
+        messages = list(state["messages"])
         await memory.touch_session(thread_id, first_message=messages[-1].text)
 
         update: dict = {}
         summary, covered = state.get("summary"), state.get("summarized_messages", 0)
-        if summary is None and len(messages) == 1:
+        rebuilt = "transcript_seq" not in state and len(messages) == 1
+        if rebuilt:
             # Thread nova, ou fria: o checkpoint expirou e só sobrou a pergunta
-            # atual. O contexto é reconstruído a partir do resumo durável.
+            # atual. O contexto é reconstruído do Postgres: o último resumo e as
+            # mensagens que ele ainda não cobre (os turnos mais recentes).
             stored = await memory.latest_summary(thread_id)
             if stored is not None:
                 summary, covered = stored.content, stored.messages_covered
-                update |= {"summary": summary, "summarized_messages": covered}
+            tail = await memory.transcript_after(thread_id, covered)
+            messages = [*tail, messages[-1]]
+            written = covered + len(tail)
+            update |= {"summary": summary, "summarized_messages": covered}
+        else:
+            written = state.get("transcript_seq", covered)
 
-        old, _recent = split_for_summary(messages, summary_policy.keep_turns)
-        if old and count_tokens_approximately(messages) > summary_policy.trigger_tokens:
+        # Grava a pergunta atual, e também o que uma rodada anterior que falhou
+        # antes do persist deixou para trás, antes que a compactação o tire da lista.
+        update["transcript_seq"] = await flush(thread_id, messages, covered, written)
+
+        old, recent = split_for_summary(messages, summary_policy.keep_turns)
+        summarized = bool(old) and count_tokens_approximately(messages) > summary_policy.trigger_tokens
+        if summarized:
             summary = await summarize(model, summary, old)
             covered += len(old)
             await memory.save_summary(thread_id, Summary(summary, covered))
-            update |= {
-                "summary": summary,
-                "summarized_messages": covered,
-                # RemoveMessage tira do estado salvo; o reducer casa pelo id.
-                "messages": [RemoveMessage(id=m.id) for m in old],
-            }
+            update |= {"summary": summary, "summarized_messages": covered}
+
+        if rebuilt:
+            # A lista inteira é trocada pela reconstruída (já sem o que foi resumido).
+            update["messages"] = [RemoveMessage(id=REMOVE_ALL_MESSAGES), *(recent if summarized else messages)]
+        elif summarized:
+            # RemoveMessage tira do estado salvo; o reducer casa pelo id.
+            update["messages"] = [RemoveMessage(id=m.id) for m in old]
         return update
+
+    async def persist(state: AgentState, config: RunnableConfig) -> dict:
+        thread_id = config["configurable"]["thread_id"]
+        covered = state.get("summarized_messages", 0)
+        written = state.get("transcript_seq", covered)
+        return {"transcript_seq": await flush(thread_id, state["messages"], covered, written)}
 
     async def call_model(state: AgentState) -> dict:
         # O reducer de MessagesState anexa a resposta à lista em vez de substituí-la:
@@ -116,10 +153,14 @@ def build_agent_graph(
     # handle_tool_errors=True: exceção na ferramenta vira ToolMessage de erro e o
     # modelo continua. O padrão do ToolNode deixaria a exceção derrubar o grafo.
     builder.add_node("tools", ToolNode(tools, handle_tool_errors=True))
+    builder.add_node("persist", persist)
     builder.add_edge(START, "memory")
     builder.add_edge("memory", "agent")
-    builder.add_conditional_edges("agent", tools_condition)  # → "tools" ou END
+    # tools_condition devolve "tools" ou END; quando o modelo termina, o turno
+    # passa pelo persist antes de acabar.
+    builder.add_conditional_edges("agent", tools_condition, {"tools": "tools", END: "persist"})
     builder.add_edge("tools", "agent")
+    builder.add_edge("persist", END)
     return builder.compile(checkpointer=checkpointer)
 
 
